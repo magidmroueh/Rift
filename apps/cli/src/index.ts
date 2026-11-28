@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-import { join } from "node:path";
-import { daemonIsReady } from "@rift/client";
+import { join, resolve } from "node:path";
+import { daemonIsReady, registerRepo } from "@rift/client";
 import { bootstrapSchema, discoverySchema, tokenSchema } from "@rift/contracts";
 import { daemonEntrypoint, dataDirectory } from "@rift/daemon";
 import { Command, CommanderError } from "commander";
@@ -56,6 +56,17 @@ program
   .command("status")
   .option("--json")
   .action((options) => status(options.json));
+program
+  .command("init [directory]")
+  .description("Register an existing Git checkout or bare repository")
+  .option("--json", "Print the repository and worktree identifiers")
+  .action(async (directory: string | undefined, options) => {
+    const { daemon, token } = await ensureDaemon();
+    const registration = await registerRepo(resolve(directory ?? "."), daemon.port, token);
+    console.log(options.json ? JSON.stringify(registration)
+      : `Registered ${registration.worktree?.root ?? registration.repository.commonDir}`);
+  });
+
 const daemon = program
   .command("daemon")
   .description("Manage the local Rift process");

@@ -17,7 +17,8 @@ import {
 import { join } from "node:path";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { eq } from "drizzle-orm";
-import { artifacts } from "./schema";
+import type { RepositoryProbe, Registration } from "@rift/contracts";
+import { artifacts, repositories, worktrees } from "./schema";
 
 function privateDir(path: string) {
   mkdirSync(path, { recursive: true, mode: 0o700 });
@@ -57,6 +58,15 @@ const migrations = [
   `CREATE TABLE artifacts (
     digest TEXT PRIMARY KEY NOT NULL, mediaType TEXT NOT NULL, storageVersion INTEGER NOT NULL,
     byteLength INTEGER NOT NULL CHECK(byteLength >= 0), createdAt INTEGER NOT NULL
+  ) STRICT;`,
+  `CREATE TABLE repositories (
+    id TEXT PRIMARY KEY NOT NULL, identity TEXT NOT NULL UNIQUE, commonDir TEXT NOT NULL,
+    objectFormat TEXT NOT NULL CHECK(objectFormat IN ('sha1','sha256')), createdAt INTEGER NOT NULL, lastSeenAt INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE worktrees (
+    id TEXT PRIMARY KEY NOT NULL, repositoryId TEXT NOT NULL REFERENCES repositories(id),
+    identity TEXT NOT NULL, root TEXT NOT NULL, lastSeenAt INTEGER NOT NULL,
+    UNIQUE(repositoryId, identity)
   ) STRICT;`,
 ];
 
@@ -104,6 +114,53 @@ export function openStorage(directory: string) {
   const db = drizzle(sqlite);
   const store = {
     close: () => sqlite.close(),
+    register(probe: RepositoryProbe): Registration {
+      return sqlite
+        .transaction(() => {
+          const now = Date.now();
+          const repo = db
+            .insert(repositories)
+            .values({
+              id: randomUUID(),
+              identity: probe.commonIdentity,
+              commonDir: probe.commonDir,
+              objectFormat: probe.objectFormat,
+              createdAt: now,
+              lastSeenAt: now,
+            })
+            .onConflictDoUpdate({
+              target: repositories.identity,
+              set: { commonDir: probe.commonDir, lastSeenAt: now },
+            })
+            .returning({
+              id: repositories.id,
+              commonDir: repositories.commonDir,
+              objectFormat: repositories.objectFormat,
+            })
+            .get();
+          if (!probe.worktree) return { repository: repo, worktree: null };
+          const tree = db
+            .insert(worktrees)
+            .values({
+              id: randomUUID(),
+              identity: probe.worktree.gitDirIdentity,
+              repositoryId: repo.id,
+              root: probe.worktree.root,
+              lastSeenAt: now,
+            })
+            .onConflictDoUpdate({
+              target: [worktrees.repositoryId, worktrees.identity],
+              set: {
+                root: probe.worktree.root,
+                lastSeenAt: now,
+              },
+            })
+            .returning({ id: worktrees.id, root: worktrees.root })
+            .get();
+          return { repository: repo, worktree: tree };
+        })
+        .immediate();
+    },
     putArtifact(bytes: Uint8Array, mediaType: string) {
       if (bytes.byteLength > maxBlob)
         throw new Error("Artifact exceeds storage limit.");

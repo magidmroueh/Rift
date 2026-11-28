@@ -6,6 +6,8 @@
   "exports": "./src/index.ts",
   "dependencies": {
     "@rift/contracts": "workspace:*",
-    "hono": "4.12.14"
+    "hono": "4.12.14",
+    "@rift/git": "workspace:*",
+    "@rift/storage": "workspace:*"
   }
 }

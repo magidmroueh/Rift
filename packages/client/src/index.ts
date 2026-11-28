@@ -1,4 +1,10 @@
-import { type Discovery, healthProofSchema, handshakeMessage } from "@rift/contracts";
+import {
+  type Discovery,
+  healthProofSchema,
+  handshakeMessage,
+  registerRepoSchema,
+  registrationSchema,
+} from "@rift/contracts";
 
 export async function daemonIsReady(discovery: Discovery, token: string) {
   try {
@@ -38,4 +44,19 @@ export async function daemonIsReady(discovery: Discovery, token: string) {
   } catch {
     return false;
   }
+}
+
+export async function registerRepo(directory: string, port: number, token: string) {
+  const response = await fetch(`http://127.0.0.1:${port}/api/v1/repos`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(registerRepoSchema.parse({ directory })),
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (response.status === 422) throw new Error("Could not find a Git repository at that path.");
+  if (response.status === 404)
+    throw new Error("The running daemon does not support registration. Run rift daemon stop and retry.");
+  if (!response.ok) throw new Error(`Repository registration failed (HTTP ${response.status}).`);
+  return registrationSchema.parse(await response.json());
 }
