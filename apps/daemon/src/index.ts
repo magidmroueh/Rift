@@ -21,7 +21,10 @@ import {
   type Discovery,
   handshakeMessage,
   protocolMajor,
+  registerRepoSchema,
 } from "@rift/contracts";
+import { inspectRepository } from "@rift/git";
+import { openStorage } from "@rift/storage";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
@@ -64,6 +67,7 @@ export function createDaemonApp(
   cliToken: string,
   getOrigin: () => string,
   stop?: () => void,
+  storage?: Pick<ReturnType<typeof openStorage>, "register">,
 ) {
   const bearer = Buffer.from(`Bearer ${cliToken}`);
   const bootstraps = new Map<string, number>();
@@ -166,6 +170,23 @@ export function createDaemonApp(
     return c.json({ authenticated: true });
   });
 
+  if (storage) {
+    app.post("/api/v1/repos", bodyLimit({ maxSize: 32 * 1024 }), async (c) => {
+      if (!cliAuthorized(c.req.header("authorization"))) {
+        const session = getCookie(c, "rift_session");
+        if (!session || (sessions.get(session) ?? 0) <= Date.now())
+          return c.json({ code: "unauthorized" }, 401);
+        if (c.req.header("origin") !== getOrigin())
+          return c.json({ code: "origin_rejected" }, 403);
+      }
+      const input = registerRepoSchema.safeParse(await c.req.json().catch(() => null));
+      if (!input.success) return c.json({ code: "invalid_directory" }, 400);
+      const probe = await inspectRepository(input.data.directory).catch(() => null);
+      if (!probe) return c.json({ code: "repository_unavailable" }, 422);
+      return c.json(storage.register(probe), 200);
+    });
+  }
+
   app.get("/", () => new Response(Bun.file(join(assets, "index.html"))));
   app.get("/session.js", () => new Response(Bun.file(join(assets, "session.js"))));
 
@@ -184,7 +205,8 @@ export function startDaemon() {
   const identity = { instanceId, pid: process.pid, protocolMajor } as const;
   const cliToken = randomToken();
   let origin = "";
-  const app = createDaemonApp(identity, cliToken, () => origin, () => { void shutdown(); });
+  const storage = openStorage(dataDirectory);
+  const app = createDaemonApp(identity, cliToken, () => origin, () => { void shutdown(); }, storage);
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -205,6 +227,7 @@ export function startDaemon() {
     await server.stop(true);
     rmSync(join(dataDirectory, "daemon.json"), { force: true });
     rmSync(join(dataDirectory, discovery.credentialRef), { force: true });
+    storage.close();
     lock.close();
     process.exit(0);
   };

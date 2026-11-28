@@ -41,3 +41,25 @@ export function handshakeMessage(
     challenge,
   ].join("/");
 }
+
+export const registerRepoSchema = z.strictObject({
+  directory: z
+    .string()
+    .startsWith("/")
+    .max(4096)
+    .refine((value) => !value.includes("\0")),
+});
+export const repositorySchema = z.strictObject({
+  id: z.uuid(),
+  commonDir: z.string(),
+  objectFormat: objectFormatSchema,
+});
+export const worktreeSchema = z.strictObject({
+  id: z.uuid(),
+  root: z.string(),
+});
+export const registrationSchema = z.strictObject({
+  repository: repositorySchema,
+  worktree: worktreeSchema.nullable(),
+});
+export type Registration = z.infer<typeof registrationSchema>;

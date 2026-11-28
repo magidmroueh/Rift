@@ -28,6 +28,8 @@
       "version": "0.1.0",
       "dependencies": {
         "@rift/contracts": "workspace:*",
+        "@rift/git": "workspace:*",
+        "@rift/storage": "workspace:*",
         "hono": "4.12.14",
       },
     },
@@ -56,6 +58,7 @@
       "name": "@rift/storage",
       "version": "0.1.0",
       "dependencies": {
+        "@rift/contracts": "workspace:*",
         "drizzle-orm": "0.45.4",
       },
     },
