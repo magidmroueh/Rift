@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { spawn } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { createDaemonApp } from "@rift/daemon";
+import { createDaemonApp } from "../apps/daemon/src/index";
 import { daemonFixture } from "./daemon-fixture";
 
 test(
