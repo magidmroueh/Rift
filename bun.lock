@@ -5,8 +5,37 @@
     "": {
       "name": "rift",
       "devDependencies": {
+        "@playwright/test": "1.58.2",
         "@types/bun": "1.4.4",
         "typescript": "5.9.3",
+      },
+    },
+    "apps/cli": {
+      "name": "@rift/cli",
+      "version": "0.1.0",
+      "bin": {
+        "rift": "./src/index.ts",
+      },
+      "dependencies": {
+        "@rift/client": "workspace:*",
+        "@rift/contracts": "workspace:*",
+        "@rift/daemon": "workspace:*",
+        "commander": "14.0.3",
+      },
+    },
+    "apps/daemon": {
+      "name": "@rift/daemon",
+      "version": "0.1.0",
+      "dependencies": {
+        "@rift/contracts": "workspace:*",
+        "hono": "4.12.14",
+      },
+    },
+    "packages/client": {
+      "name": "@rift/client",
+      "version": "0.1.0",
+      "dependencies": {
+        "@rift/contracts": "workspace:*",
       },
     },
     "packages/contracts": {
@@ -25,7 +54,15 @@
     },
   },
   "packages": {
+    "@playwright/test": ["@playwright/test@1.58.2", "", { "dependencies": { "playwright": "1.58.2" }, "bin": { "playwright": "cli.js" } }, "sha512-akea+6bHYBBfA9uQqSYmlJXn61cTa+jbO87xVLCWbTqbWadRVmhxlXATaOjOgcBaWU4ePo0wB41KMFv3o35IXA=="],
+
+    "@rift/cli": ["@rift/cli@workspace:apps/cli"],
+
+    "@rift/client": ["@rift/client@workspace:packages/client"],
+
     "@rift/contracts": ["@rift/contracts@workspace:packages/contracts"],
+
+    "@rift/daemon": ["@rift/daemon@workspace:apps/daemon"],
 
     "@rift/git": ["@rift/git@workspace:packages/git"],
 
@@ -34,6 +71,16 @@
     "@types/node": ["@types/node@20.19.43", "", { "dependencies": { "undici-types": "~6.21.0" } }, "sha512-6oYBAi5ikg4Pl+kGsoYtawUMBT2zZMCvPNF7pVLnHZfd1zf38DRiWn/gT01RYCdUqkv7Fhr+C9ot4/tb+2sVvA=="],
 
     "bun-types": ["bun-types@1.4.4", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-yjrJh5oGX7mMPKGd19YXyIjmEuj4G4zNC30bs7PM9Az7NQ3ndF3j6hbeRdvJTRQEhJ/FYQwW0a2moweEi2hMxQ=="],
+
+    "commander": ["commander@14.0.3", "", {}, "sha512-H+y0Jo/T1RZ9qPP4Eh1pkcQcLRglraJaSLoyOtHxu6AapkjWVCy2Sit1QQ4x3Dng8qDlSsZEet7g5Pq06MvTgw=="],
+
+    "fsevents": ["fsevents@2.3.2", "", { "os": "darwin" }, "sha512-xiqMQR4xAeHTuB9uWm+fFRcIOgKBMiOBP+eXiyT7jsgVCq1bkVygt00oASowB7EdtpOHaaPgKt812P9ab+DDKA=="],
+
+    "hono": ["hono@4.12.14", "", {}, "sha512-am5zfg3yu6sqn5yjKBNqhnTX7Cv+m00ox+7jbaKkrLMRJ4rAdldd1xPd/JzbBWspqaQv6RSTrgFN95EsfhC+7w=="],
+
+    "playwright": ["playwright@1.58.2", "", { "dependencies": { "playwright-core": "1.58.2" }, "optionalDependencies": { "fsevents": "2.3.2" }, "bin": { "playwright": "cli.js" } }, "sha512-vA30H8Nvkq/cPBnNw4Q8TWz1EJyqgpuinBcHET0YVJVFldr8JDNiU9LaWAE1KqSkRYazuaBhTpB5ZzShOezQ6A=="],
+
+    "playwright-core": ["playwright-core@1.58.2", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-yZkEtftgwS8CsfYo7nm0KE8jsvm6i/PTgVtB8DL726wNf6H2IMsDuxCpJj59KDaxCtSnrWan2AeDqM7JBaultg=="],
 
     "typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
 

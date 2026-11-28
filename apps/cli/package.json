@@ -1,0 +1,16 @@
+{
+  "name": "@rift/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@rift/contracts": "workspace:*",
+    "@rift/client": "workspace:*",
+    "@rift/daemon": "workspace:*",
+    "commander": "14.0.3"
+  },
+  "bin": {
+    "rift": "./src/index.ts"
+  }
+}

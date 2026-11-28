@@ -2,14 +2,20 @@
   "name": "rift",
   "private": true,
   "packageManager": "bun@1.4.2",
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "build": "tsc --project tsconfig.json",
     "typecheck": "tsc --project tsconfig.json",
-    "test": "bun test"
+    "test": "bun test && if [ \"$CI\" = \"true\" ]; then bun run test:e2e; fi",
+    "rift": "bun apps/cli/src/index.ts",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "@playwright/test": "1.58.2"
   }
 }
