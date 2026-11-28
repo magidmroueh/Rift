@@ -1,0 +1,179 @@
+import { Database } from "bun:sqlite";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  chmodSync,
+  closeSync,
+  constants,
+  fstatSync,
+  fsyncSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { eq } from "drizzle-orm";
+import { artifacts } from "./schema";
+
+function privateDir(path: string) {
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  const info = lstatSync(path);
+  if (
+    !info.isDirectory() ||
+    info.uid !== process.getuid?.() ||
+    (info.mode & 0o077) !== 0
+  ) {
+    throw new Error("Storage directory must be private.");
+  }
+}
+
+const sha256 = (data: Uint8Array) =>
+  createHash("sha256").update(data).digest("hex");
+const maxBlob = 2 * 1024 * 1024;
+
+function verifiedBytes(path: string, digest: string, size: number) {
+  const fd = openSync(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size !== size || size > maxBlob)
+      throw new Error("Artifact size mismatch.");
+    const data = readFileSync(fd);
+    if (sha256(data) !== digest)
+      throw new Error("Artifact integrity mismatch.");
+    return data;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+const migrations = [
+  `CREATE TABLE artifacts (
+    digest TEXT PRIMARY KEY NOT NULL, mediaType TEXT NOT NULL, storageVersion INTEGER NOT NULL,
+    byteLength INTEGER NOT NULL CHECK(byteLength >= 0), createdAt INTEGER NOT NULL
+  ) STRICT;`,
+];
+
+function migrate(db: Database, path: string, directory: string) {
+  db.transaction(() => {
+    const version = db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version;
+    if (version === undefined || version > migrations.length)
+      throw new Error("Unsupported Rift database version.");
+    if (version === migrations.length) return;
+    const hasSchema = db.query("SELECT 1 FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' LIMIT 1").get();
+    if (version > 0 || hasSchema) {
+      // The writer reservation holds the source at the same version for the snapshot.
+      const backup = join(directory, `backup-v${version}-${randomUUID()}.sqlite`);
+      const reader = new Database(path, { readonly: true });
+      try {
+        reader.query("VACUUM INTO ?").run(backup);
+        chmodSync(backup, 0o600);
+        const copy = new Database(backup, { readonly: true });
+        try {
+          if (copy.query<{ integrity_check: string }, []>("PRAGMA integrity_check").get()?.integrity_check !== "ok")
+            throw new Error("Database backup verification failed.");
+        } finally { copy.close(); }
+      } finally { reader.close(); }
+    }
+    for (const sql of migrations.slice(version)) db.exec(sql);
+    db.exec(`PRAGMA user_version = ${migrations.length}`);
+  }).immediate();
+}
+
+export function openStorage(directory: string) {
+  privateDir(directory);
+  const objectDir = join(directory, "objects");
+  privateDir(objectDir);
+  const path = join(directory, "rift.sqlite");
+  const sqlite = new Database(path);
+  try {
+    chmodSync(path, 0o600);
+    sqlite.exec("PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON;");
+    migrate(sqlite, path, directory);
+    sqlite.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
+  } catch (error) {
+    sqlite.close();
+    throw error;
+  }
+  const db = drizzle(sqlite);
+  const store = {
+    close: () => sqlite.close(),
+    putArtifact(bytes: Uint8Array, mediaType: string) {
+      if (bytes.byteLength > maxBlob)
+        throw new Error("Artifact exceeds storage limit.");
+      const digest = sha256(bytes);
+      const destination = join(objectDir, digest);
+      const temporary = join(objectDir, `stage-${randomUUID()}`);
+      const fd = openSync(temporary, "wx", 0o600);
+      try {
+        try {
+          writeFileSync(fd, bytes);
+          fsyncSync(fd);
+        } finally {
+          closeSync(fd);
+        }
+        verifiedBytes(temporary, digest, bytes.byteLength);
+        try {
+          linkSync(temporary, destination);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+          verifiedBytes(destination, digest, bytes.byteLength);
+        }
+        const dir = openSync(objectDir, constants.O_RDONLY);
+        try {
+          fsyncSync(dir);
+        } finally {
+          closeSync(dir);
+        }
+        db.insert(artifacts)
+          .values({
+            digest,
+            mediaType,
+            storageVersion: 1,
+            byteLength: bytes.byteLength,
+            createdAt: Date.now(),
+          })
+          .onConflictDoNothing()
+          .run();
+        return digest;
+      } finally {
+        rmSync(temporary, { force: true });
+      }
+    },
+    readArtifact(digest: string) {
+      if (!/^[a-f0-9]{64}$/.test(digest))
+        throw new Error("Invalid artifact digest.");
+      const record = db
+        .select()
+        .from(artifacts)
+        .where(eq(artifacts.digest, digest))
+        .get();
+      if (!record) return { available: false, reason: "unknown" } as const;
+      try {
+        return {
+          available: true,
+          bytes: verifiedBytes(
+            join(objectDir, digest),
+            digest,
+            record.byteLength,
+          ),
+        } as const;
+      } catch (error) {
+        return {
+          available: false,
+          reason:
+            (error as NodeJS.ErrnoException).code === "ENOENT"
+              ? "missing"
+              : "integrity",
+        } as const;
+      }
+    },
+  };
+  return store;
+}
