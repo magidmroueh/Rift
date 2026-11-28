@@ -1,0 +1,11 @@
+{
+  "name": "@rift/daemon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@rift/contracts": "workspace:*",
+    "hono": "4.12.14"
+  }
+}
