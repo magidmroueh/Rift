@@ -210,8 +210,8 @@ test("CLI reopens a linked worktree comparison after the branch moves, restart a
     const before = source();
     const freeze = () => fixture.cli("freeze", "--directory", linked, "--base", "main", "--head", "HEAD", "--json");
     const first = frozenSchema.parse(JSON.parse(await freeze()));
-    expect(first.changes.head.hex).toBe(branch("rev-parse", "HEAD"));
-    expect(first.changes.comparisonBase.hex).toBe(branch("rev-parse", "main"));
+    expect(first.changes.head?.hex).toBe(branch("rev-parse", "HEAD"));
+    expect(first.changes.comparisonBase?.hex).toBe(branch("rev-parse", "main"));
     expect(first.changes.files[0]?.hunks[0]?.text).toContain("+captured");
     expect(JSON.parse(await freeze())).toEqual(first);
     expect(source()).toEqual(before);

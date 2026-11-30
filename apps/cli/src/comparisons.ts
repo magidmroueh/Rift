@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { comparisonRequest, registerRepo } from "@rift/client";
-import { committedTargetSchema, type Discovery, type FrozenComparison } from "@rift/contracts";
+import { captureSchema, type Discovery, type FrozenComparison } from "@rift/contracts";
 import type { Command } from "commander";
 
 function printComparison(target: FrozenComparison, json: boolean) {
@@ -8,8 +8,11 @@ function printComparison(target: FrozenComparison, json: boolean) {
     console.log(JSON.stringify(target));
     return;
   }
-  const { head, comparisonBase, mode, files } = target.changes;
-  console.log(`Frozen comparison ${target.id}\n${mode}: ${comparisonBase.hex} → ${head.hex}`);
+  const { comparisonBase, mode, files } = target.changes;
+  const range = target.changes.schemaVersion === 2
+    ? `${comparisonBase?.hex ?? "empty tree"} → ${mode}`
+    : `${target.changes.comparisonBase.hex} → ${target.changes.head.hex}`;
+  console.log(`Frozen comparison ${target.id}\n${mode}: ${range}`);
   for (const file of files) {
     const name = (file.newPath ?? file.oldPath)?.display;
     console.log(`${file.status} ${name}${file.omission ? " (" + file.omission + ")" : ""}`);
@@ -22,7 +25,10 @@ function printComparison(target: FrozenComparison, json: boolean) {
 
 export function comparisonCommands(program: Command, connect: () => Promise<{ daemon: Discovery; token: string }>) {
   program.command("freeze")
-    .description("Freeze a commit or branch comparison (staged and working changes are upcoming)")
+    .description("Freeze a commit, branch comparison, index, or working tree")
+    .option("--staged", "Freeze staged changes against HEAD")
+    .option("--worktree", "Freeze the current working tree against HEAD")
+    .option("--include-untracked", "Include nonignored untracked files in a working capture")
     .option("--commit <rev>", "Review a single commit")
     .option("--parent <n>", "Select a commit parent, counting from 1")
     .option("--base <rev>", "Select the base branch or revision")
@@ -31,21 +37,27 @@ export function comparisonCommands(program: Command, connect: () => Promise<{ da
     .option("--directory <path>", "Select the checkout", ".")
     .option("--json", "Print the frozen comparison as JSON")
     .action(async (options) => {
-      const { commit, parent, base, head, direct } = options;
-      if (commit !== undefined ? base !== undefined || head !== undefined || direct
-          : base === undefined || head === undefined || parent !== undefined)
-        throw new Error("Choose --commit <rev> [--parent <n>] or --base <rev> --head <rev> [--direct].");
+      const { commit, parent, base, head, direct, staged, worktree: working, includeUntracked } = options;
+      const compare = base !== undefined || head !== undefined;
+      if ([commit !== undefined, compare, staged, working].filter(Boolean).length !== 1)
+        throw new Error("Choose one of --commit, --base and --head, --staged, or --worktree.");
+      if (compare && (base === undefined || head === undefined))
+        throw new Error("A branch comparison requires both --base and --head.");
+      if ((direct && !compare) || (includeUntracked && !working) || (parent !== undefined && commit === undefined))
+        throw new Error("--direct requires a branch comparison, --include-untracked requires --worktree, and --parent requires --commit.");
       if (parent !== undefined && !/^[1-9][0-9]*$/.test(parent))
         throw new Error("Use a positive integer for --parent.");
-      const selection = commit !== undefined
-        ? { kind: "commit", revision: commit, ...(parent === undefined ? {} : { parent: Number(parent) }) }
-        : { kind: "compare", base, head, mode: direct ? "direct" : "merge-base" };
       const { daemon, token } = await connect();
       const { repository, worktree } = await registerRepo(resolve(options.directory), daemon.port, token);
-      const spec = committedTargetSchema.parse({ ...selection, repositoryId: repository.id });
-      const frozen = await comparisonRequest(daemon.port, token, {
-        spec, ...(worktree ? { worktreeId: worktree.id } : {}),
-      });
+      if ((working || staged) && !worktree) throw new Error("A mutable capture requires a working checkout.");
+      let selection;
+      if (working) selection = { kind: "worktree", includeUntracked: !!includeUntracked };
+      else if (staged) selection = { kind: "index" };
+      else if (compare) selection = { kind: "compare", base, head, mode: direct ? "direct" : "merge-base" };
+      else selection = { kind: "commit", revision: commit, ...(parent === undefined ? {} : { parent: Number(parent) }) };
+      const request = captureSchema.parse({ spec: { ...selection, repositoryId: repository.id },
+        ...(worktree ? { worktreeId: worktree.id } : {}) });
+      const frozen = await comparisonRequest(daemon.port, token, request);
       printComparison(frozen, options.json);
     });
   program.command("show <id>")

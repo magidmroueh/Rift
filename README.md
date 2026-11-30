@@ -20,3 +20,5 @@ The output includes the stable repository and worktree IDs. See the [registratio
 ## Committed comparisons
 
 Run `rift freeze --commit HEAD` or `rift freeze --base main --head topic` inside a checkout. Reopen the retained hunks with `rift show <id>`, including after a branch moves or the daemon restarts. See [committed comparisons](docs/committed-comparisons.md) for parent selection, direct comparisons and failure cases.
+
+Run `rift freeze --staged` to retain the index or `rift freeze --worktree` to retain the working files relative to HEAD. Add `--include-untracked` to the latter to include nonignored untracked paths. Both commands return an ID for `rift show <id>`. See [mutable comparisons](docs/mutable-comparisons.md).

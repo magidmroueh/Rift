@@ -59,7 +59,7 @@ const changeSchema = z.strictObject({
     ])
     .nullable(),
 });
-export const changeSetSchema = z.strictObject({
+const committedChangeSetSchema = z.strictObject({
   schemaVersion: z.literal(1),
   repositoryId: z.uuid(),
   head: oidSchema,
@@ -69,6 +69,24 @@ export const changeSetSchema = z.strictObject({
   parent: z.int().positive().nullable(),
   files: z.array(changeSchema),
 });
+export type CommittedChangeSet = z.infer<typeof committedChangeSetSchema>;
+const mutableFileSchema = changeSchema.extend({
+  omission: changeSchema.shape.omission.unwrap().or(z.enum(["inaccessible", "gitlink"])).nullable(),
+});
+const mutableChangeSetSchema = committedChangeSetSchema.extend({
+  schemaVersion: z.literal(2),
+  worktreeId: z.uuid(),
+  includeUntracked: z.boolean(),
+  mode: z.enum(["index", "worktree"]),
+  parent: z.null(),
+  head: oidSchema.nullable(),
+  comparisonBase: oidSchema.nullable(),
+  files: z.array(mutableFileSchema),
+});
+export type MutableChangeSet = z.infer<typeof mutableChangeSetSchema>;
+export const changeSetSchema = z.discriminatedUnion("schemaVersion", [
+  committedChangeSetSchema, mutableChangeSetSchema,
+]);
 export type ChangeSet = z.infer<typeof changeSetSchema>;
 export const frozenSchema = z.strictObject({
   id: z.uuid(),
@@ -109,10 +127,19 @@ export function canonicalBytes(value: unknown): Uint8Array {
   return new TextEncoder().encode(encode(value));
 }
 
-export const captureSchema = z.strictObject({
+const committedCaptureSchema = z.strictObject({
   spec: committedTargetSchema,
   worktreeId: z.uuid().optional(),
 });
+const mutableTargetSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("index"), repositoryId: z.uuid() }),
+  z.strictObject({ kind: z.literal("worktree"), repositoryId: z.uuid(), includeUntracked: z.boolean().optional() }),
+]);
+export type MutableTarget = z.infer<typeof mutableTargetSchema>;
+export const captureSchema = z.union([
+  committedCaptureSchema,
+  z.strictObject({ spec: mutableTargetSchema, worktreeId: z.uuid() }),
+]);
 export const targetIdSchema = z.uuid();
 export type FrozenComparison = z.infer<typeof frozenSchema>;
 export type CaptureRequest = z.infer<typeof captureSchema>;
