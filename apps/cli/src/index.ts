@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { daemonIsReady, registerRepo } from "@rift/client";
 import { bootstrapSchema, discoverySchema, tokenSchema } from "@rift/contracts";
 import { daemonEntrypoint, dataDirectory } from "@rift/daemon";
+import { comparisonCommands } from "./comparisons";
 import { Command, CommanderError } from "commander";
 
 async function discover() {
@@ -52,6 +53,7 @@ const program = new Command()
   .description("Local Git review")
   .version("0.1.0");
 program.exitOverride();
+comparisonCommands(program, ensureDaemon);
 program
   .command("status")
   .option("--json")

@@ -16,3 +16,7 @@ The repository uses Bun workspaces and strict TypeScript. Each feature lands thr
 
 Register a local checkout with `bun run rift init /absolute/path/to/checkout --json`.
 The output includes the stable repository and worktree IDs. See the [registration contract](docs/checkout-registration.md).
+
+## Committed comparisons
+
+Run `rift freeze --commit HEAD` or `rift freeze --base main --head topic` inside a checkout. Reopen the retained hunks with `rift show <id>`, including after a branch moves or the daemon restarts. See [committed comparisons](docs/committed-comparisons.md) for parent selection, direct comparisons and failure cases.

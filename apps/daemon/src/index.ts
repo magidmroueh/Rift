@@ -1,3 +1,4 @@
+import { comparisonApi } from "./comparisons";
 import { Database } from "bun:sqlite";
 import {
   createHmac,
@@ -67,7 +68,7 @@ export function createDaemonApp(
   cliToken: string,
   getOrigin: () => string,
   stop?: () => void,
-  storage?: Pick<ReturnType<typeof openStorage>, "register">,
+  storage?: ReturnType<typeof openStorage>,
 ) {
   const bearer = Buffer.from(`Bearer ${cliToken}`);
   const bootstraps = new Map<string, number>();
@@ -171,6 +172,7 @@ export function createDaemonApp(
   });
 
   if (storage) {
+    app.route("/api/v1/targets", comparisonApi(storage, cliAuthorized));
     app.post("/api/v1/repos", bodyLimit({ maxSize: 32 * 1024 }), async (c) => {
       if (!cliAuthorized(c.req.header("authorization"))) {
         const session = getCookie(c, "rift_session");
