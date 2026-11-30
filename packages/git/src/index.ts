@@ -78,3 +78,5 @@ export async function inspectRepository(
 }
 
 export { freezeCommitted } from "./committed";
+
+export { freezeMutable } from "./mutable";

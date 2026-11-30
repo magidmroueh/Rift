@@ -28,14 +28,27 @@ async function ensureDaemon() {
     stdout: "ignore",
     stderr: "ignore",
   });
-  child.unref();
-  const deadline = Date.now() + 5000;
-  do {
-    const ready = await discover();
-    if (ready) return ready;
-    await Bun.sleep(75);
-  } while (Date.now() < deadline);
-  throw new Error("Rift could not start or connect to the local daemon.");
+  let ownsDaemon = false;
+  try {
+    const deadline = Date.now() + 5000;
+    do {
+      const ready = await discover();
+      if (ready) {
+        ownsDaemon = ready.daemon.pid === child.pid;
+        return ready;
+      }
+      await Bun.sleep(75);
+    } while (Date.now() < deadline);
+    throw new Error("Rift could not start or connect to the local daemon.");
+  } finally {
+    if (ownsDaemon) {
+      child.unref();
+    } else {
+      // Reap our contender before returning the verified winner to the caller.
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      await child.exited;
+    }
+  }
 }
 
 async function status(json: boolean) {

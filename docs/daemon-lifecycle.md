@@ -9,3 +9,5 @@ The daemon issues a one-minute browser bootstrap token after CLI authentication.
 Run `bun run rift daemon start --json` and `bun run rift open` from the checkout. Use `rift status --json` to inspect the instance and `rift daemon stop` to release the lock. The public health check reports the protocol version. To identify the daemon, the CLI sends a fresh challenge and checks a keyed proof over the protocol, instance UUID, PID and challenge before using its private credential.
 
 The process fixtures start concurrent clients in a temporary private directory, stop and restart the daemon, and exercise stale discovery. The browser fixture opens the fragment link, checks that it disappears from history and reloads the authenticated session.
+
+When multiple CLI calls race to start the daemon, each caller owns the child it launched until it verifies which process won. A caller that accepts another instance terminates and reaps its own pending child first. This prevents a delayed contender from taking the lifetime lock after the accepted instance shuts down.

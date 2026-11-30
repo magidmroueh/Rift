@@ -8,7 +8,7 @@ Persist the pinned tips, comparison base, parent number, path identities, modes,
 
 ## Journey and boundaries
 
-Run `rift freeze --commit HEAD` in a checkout. Use `--parent 2` for another merge parent, or `rift freeze --base main --head topic` for a branch comparison. Add `--direct` to compare tips. Use `--directory <path>` to select another checkout. Copy the ID into `rift show <id>` to read the retained comparison. Both commands support `--json`. Staged and working changes belong to the following slice.
+Run `rift freeze --commit HEAD` in a checkout. Use `--parent 2` for another merge parent, or `rift freeze --base main --head topic` for a branch comparison. Add `--direct` to compare tips. Use `--directory <path>` to select another checkout. Copy the ID into `rift show <id>` to read the retained comparison. Both commands support `--json`. See [mutable comparisons](mutable-comparisons.md) for staged and working changes.
 
 The CLI registers the checkout using the existing endpoint. Authenticated CLI requests to `POST /api/v1/targets` provide a validated commit or comparison spec and optional registered worktree ID. The daemon checks that the registered Git directories still identify the same repository and worktree. `GET /api/v1/targets/:id` returns the retained result. Both endpoints use the existing local CLI bearer and host/origin checks.
 

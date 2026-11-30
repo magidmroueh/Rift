@@ -1,5 +1,5 @@
 import { captureSchema, targetIdSchema } from "@rift/contracts";
-import { directoryIdentity, freezeCommitted, inspectRepository } from "@rift/git";
+import { directoryIdentity, freezeCommitted, freezeMutable, inspectRepository } from "@rift/git";
 import type { openStorage } from "@rift/storage";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -8,6 +8,7 @@ type Storage = ReturnType<typeof openStorage>;
 const captureErrors = new Set([
   "unknown_revision", "invalid_parent", "missing_parent", "unrelated_history",
   "shallow_history", "ambiguous_merge_base", "diff_limit", "git_unavailable",
+  "missing_head", "unsupported_platform", "unmerged_index", "unsupported_index_entry",
 ]);
 
 export function comparisonApi(storage: Storage, authorized: (value?: string) => boolean) {
@@ -34,8 +35,15 @@ export function comparisonApi(storage: Storage, authorized: (value?: string) => 
     if (!await matches().catch(() => false)) return c.json({ code: "registration_changed" }, 409);
     let changes;
     try {
-      changes = await freezeCommitted(cwd, repo.objectFormat, spec);
+      if (spec.kind === "commit" || spec.kind === "compare") {
+        changes = await freezeCommitted(cwd, repo.objectFormat, spec);
+      } else {
+        if (!tree) return c.json({ code: "worktree_required" }, 400);
+        changes = await freezeMutable(cwd, repo.objectFormat, spec, tree.id);
+      }
     } catch (error) {
+      if (error instanceof Error && error.message === "concurrent_modification")
+        return c.json({ code: error.message }, 409);
       const code = error instanceof Error && captureErrors.has(error.message) ? error.message : "comparison_unavailable";
       return c.json({ code }, 422);
     }

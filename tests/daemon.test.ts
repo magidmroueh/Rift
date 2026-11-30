@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
-import { readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { createDaemonApp } from "../apps/daemon/src/index";
 import { daemonFixture } from "./daemon-fixture";
 
@@ -122,3 +123,49 @@ test("a crash releases ownership and the next start replaces stale discovery", a
     await close();
   }
 }, 20_000);
+
+test("a CLI reusing another daemon reaps its delayed startup child before returning", async () => {
+  const fixture = await daemonFixture();
+  const cwd = await mkdtemp(join(tmpdir(), "rift-delayed-start-"));
+  const marker = join(cwd, "candidate-pid");
+  const release = join(cwd, "release");
+  let candidate: ReturnType<typeof Bun.spawn> | undefined;
+  let pid: number | undefined;
+  try {
+    // Widen only the startup window, using a private Bun configuration for one caller.
+    await writeFile(join(cwd, "bunfig.toml"), 'preload = ["./gate.ts"]\n');
+    await writeFile(join(cwd, "gate.ts"), `
+      if (process.argv[1]?.endsWith("/apps/daemon/src/main.ts")) {
+        await Bun.write("candidate-pid", String(process.pid));
+        while (!await Bun.file("release").exists()) await Bun.sleep(10);
+      }
+    `);
+    candidate = Bun.spawn([process.execPath, resolve("apps/cli/src/index.ts"), "daemon", "start", "--json"], {
+      cwd, env: { ...process.env, RIFT_DATA_DIR: fixture.directory }, stdout: "pipe", stderr: "inherit",
+    });
+    const output = new Response(candidate.stdout as ReadableStream).text();
+    const deadline = Date.now() + 3000;
+    while (!await Bun.file(marker).exists()) {
+      if (Date.now() >= deadline) throw new Error("Delayed candidate did not start.");
+      await Bun.sleep(10);
+    }
+    pid = Number(await readFile(marker, "utf8"));
+    const owner = JSON.parse(await fixture.cli("daemon", "start", "--json"));
+    expect(await candidate.exited).toBe(0);
+    expect(JSON.parse(await output)).toEqual(owner);
+    expect(() => process.kill(pid!, 0)).toThrow();
+    pid = undefined;
+    await fixture.cli("daemon", "stop");
+    expect(JSON.parse(await fixture.cli("status", "--json")).status).toBe("offline");
+  } finally {
+    if (pid && Number.isInteger(pid)) {
+      try { process.kill(pid, "SIGTERM"); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      }
+    }
+    await writeFile(release, "");
+    if (candidate) await candidate.exited;
+    await fixture.close();
+    await rm(cwd, { force: true, recursive: true });
+  }
+}, 15_000);
