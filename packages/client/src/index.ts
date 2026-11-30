@@ -1,5 +1,6 @@
 import {
   type Discovery,
+  type CaptureRequest, captureSchema, frozenSchema, targetIdSchema,
   healthProofSchema,
   handshakeMessage,
   registerRepoSchema,
@@ -59,4 +60,22 @@ export async function registerRepo(directory: string, port: number, token: strin
     throw new Error("The running daemon does not support registration. Run rift daemon stop and retry.");
   if (!response.ok) throw new Error(`Repository registration failed (HTTP ${response.status}).`);
   return registrationSchema.parse(await response.json());
+}
+
+export async function comparisonRequest(port: number, token: string, target: string | CaptureRequest) {
+  const read = typeof target === "string";
+  const path = read ? "/" + targetIdSchema.parse(target) : "";
+  const response = await fetch(`http://127.0.0.1:${port}/api/v1/targets${path}`, {
+    method: read ? "GET" : "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    ...(read ? {} : { body: JSON.stringify(captureSchema.parse(target)) }),
+    redirect: "error",
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => null);
+    const code = result && typeof result.code === "string" ? result.code : `HTTP ${response.status}`;
+    throw new Error(`Comparison failed (${code}).`);
+  }
+  return frozenSchema.parse(await response.json());
 }

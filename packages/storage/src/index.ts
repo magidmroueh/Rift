@@ -17,7 +17,7 @@ import {
 import { join } from "node:path";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { eq } from "drizzle-orm";
-import type { RepositoryProbe, Registration } from "@rift/contracts";
+import { canonicalBytes, changeSetSchema, type ChangeSet, type RepositoryProbe, type Registration } from "@rift/contracts";
 import { artifacts, repositories, worktrees } from "./schema";
 
 function privateDir(path: string) {
@@ -67,6 +67,11 @@ const migrations = [
     id TEXT PRIMARY KEY NOT NULL, repositoryId TEXT NOT NULL REFERENCES repositories(id),
     identity TEXT NOT NULL, root TEXT NOT NULL, lastSeenAt INTEGER NOT NULL,
     UNIQUE(repositoryId, identity)
+  ) STRICT;`,
+  `CREATE TABLE targets (
+    id TEXT PRIMARY KEY NOT NULL, repositoryId TEXT NOT NULL REFERENCES repositories(id),
+    fingerprint TEXT NOT NULL REFERENCES artifacts(digest), createdAt INTEGER NOT NULL,
+    UNIQUE(repositoryId, fingerprint)
   ) STRICT;`,
 ];
 
@@ -160,6 +165,53 @@ export function openStorage(directory: string) {
           return { repository: repo, worktree: tree };
         })
         .immediate();
+    },
+    getRepository(id: string) {
+      return db
+        .select()
+        .from(repositories)
+        .where(eq(repositories.id, id))
+        .get();
+    },
+    getWorktree(id: string) {
+      return db.select().from(worktrees).where(eq(worktrees.id, id)).get();
+    },
+    saveTarget(changes: ChangeSet) {
+      const bytes = canonicalBytes(changes);
+      if (bytes.byteLength > maxBlob) throw new Error("diff_limit");
+      const fingerprint = this.putArtifact(bytes, "application/vnd.rift.changes+json");
+      const stmt = sqlite.query<
+        { id: string },
+        [string, string, string, number]
+      >(
+        "INSERT INTO targets VALUES (?, ?, ?, ?) ON CONFLICT(repositoryId, fingerprint) DO UPDATE SET fingerprint=excluded.fingerprint RETURNING id",
+      );
+      const row = stmt.get(
+        randomUUID(),
+        changes.repositoryId,
+        fingerprint,
+        Date.now(),
+      );
+      if (!row) throw new Error("Could not save frozen target.");
+      return { id: row.id, fingerprint, changes };
+    },
+    getTarget(id: string) {
+      const row = sqlite
+        .query<{ fingerprint: string }, [string]>(
+          "SELECT fingerprint FROM targets WHERE id=?",
+        )
+        .get(id);
+      if (!row) return null;
+      const artifact = this.readArtifact(row.fingerprint);
+      if (!artifact.available)
+        throw new Error("evidence_unavailable");
+      return {
+        id,
+        fingerprint: row.fingerprint,
+        changes: changeSetSchema.parse(
+          JSON.parse(artifact.bytes.toString("utf8")),
+        ),
+      };
     },
     putArtifact(bytes: Uint8Array, mediaType: string) {
       if (bytes.byteLength > maxBlob)

@@ -63,3 +63,5 @@ export const registrationSchema = z.strictObject({
   worktree: worktreeSchema.nullable(),
 });
 export type Registration = z.infer<typeof registrationSchema>;
+
+export * from "./comparisons";

@@ -76,3 +76,5 @@ export async function inspectRepository(
     },
   };
 }
+
+export { freezeCommitted } from "./committed";
