@@ -28,7 +28,10 @@ The skill may be installed in the project or in the user's home, so resolve it r
 assuming. From the checkout under review:
 
 ```sh
-RIFT=$(ls .claude/skills/rift-review/scripts/collect.ts ~/.claude/skills/rift-review/scripts/collect.ts 2>/dev/null | head -1)
+RIFT=$(ls "${CLAUDE_PLUGIN_ROOT:-/nonexistent}/skills/rift-review/scripts/collect.ts" \
+          skills/rift-review/scripts/collect.ts \
+          .claude/skills/rift-review/scripts/collect.ts \
+          ~/.claude/skills/rift-review/scripts/collect.ts 2>/dev/null | head -1)
 bun "$RIFT" --kind worktree --dir .
 ```
 

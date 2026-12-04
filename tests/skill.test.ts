@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const dir = ".claude/skills/rift-review";
+const dir = "skills/rift-review";
 const skill = readFileSync(join(dir, "SKILL.md"), "utf8");
 const brief = readFileSync(join(dir, "references/reviewer.md"), "utf8");
 const script = readFileSync(join(dir, "scripts/collect.ts"), "utf8");
@@ -49,8 +49,27 @@ test("the documented command resolves the script wherever the skill is installed
     expect(command![1]).toContain("~/.claude/skills/rift-review/scripts/collect.ts");
     expect(text).toContain('bun "$RIFT"');
   }
-  // No instruction may hardcode the project path as the script to run.
+  // No instruction may hardcode one install location as the script to run.
   expect(skill + readme).not.toMatch(/bun \.claude\/skills/);
+  expect(skill + readme).not.toMatch(/bun skills\//);
+});
+
+test("the repository publishes the skill as a plugin", () => {
+  const plugin = JSON.parse(readFileSync(".claude-plugin/plugin.json", "utf8"));
+  const market = JSON.parse(readFileSync(".claude-plugin/marketplace.json", "utf8"));
+  expect(plugin.name).toBe("rift-review");
+  expect(plugin.description.length).toBeGreaterThan(40);
+  expect(plugin.author.name).toBeTruthy();
+  // The plugin is the repository itself, so the marketplace entry points at its root.
+  expect(market.plugins).toHaveLength(1);
+  expect(market.plugins[0].name).toBe(plugin.name);
+  expect(market.plugins[0].source).toBe("./");
+  expect(market.owner.name).toBeTruthy();
+  // A plugin loads skills from skills/<name>/, never from .claude/skills.
+  expect(existsSync("skills/rift-review/SKILL.md")).toBe(true);
+  // The documented command must also resolve the plugin install, which the other two cannot.
+  expect(skill).toContain("CLAUDE_PLUGIN_ROOT");
+  expect(readFileSync(join(dir, "README.md"), "utf8")).toContain("/plugin install rift-review@" + market.name);
 });
 
 test("the brief holds the rules that make this a decision record, not a diff review", () => {

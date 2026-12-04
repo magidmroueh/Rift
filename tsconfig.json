@@ -1,4 +1,7 @@
 {
   "extends": "./tsconfig.base.json",
-  "include": ["tests", ".claude/skills/rift-review/scripts"]
+  "include": [
+    "tests",
+    "skills/rift-review/scripts"
+  ]
 }
