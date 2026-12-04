@@ -48,10 +48,6 @@ function selectionFrom(input: StartInput): ReviewSelection {
   }
 }
 
-const movementWord: Record<string, string> = {
-  first: "first run", improving: "improving", regressing: "regressing", stable: "stable", unsettled: "unsettled",
-};
-
 async function reviewPayload({ daemon, token }: Connection, id: string) {
   let review = await getReview(daemon.port, token, id);
   const deadline = Date.now() + 15_000;

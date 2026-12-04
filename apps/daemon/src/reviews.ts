@@ -14,12 +14,16 @@ export function reviewApi(storage: ReturnType<typeof openStorage>,
   const api = new Hono();
   /** Definitions and gates are read from the checkout on every request, so editing a rubric takes effect at once. */
   function configuration(runId: string) {
-    const repositoryId = storage.repositoryOfRun(runId);
-    const root = repositoryId ? storage.checkoutRoot(repositoryId) : null;
-    if (!root) return null;
-    const loaded = loadDefinitions(root);
-    const gates = loadGates(root);
-    return { definitions: loaded.definitions, gates: gates.gates, problems: [...loaded.problems, ...gates.problems] };
+    const checkout = storage.checkoutRootOfRun(runId);
+    if (!checkout) return null;
+    const loaded = loadDefinitions(checkout.root);
+    const gates = loadGates(checkout.root);
+    // A broken definition or gate file blocks; a degraded checkout lookup only warns.
+    const problems = [...loaded.problems, ...gates.problems];
+    const notes = checkout.exact
+      ? []
+      : ["This target predates checkout tracking, so its evals and gates come from the repository's most recent checkout."];
+    return { definitions: loaded.definitions, gates: gates.gates, problems, notes };
   }
   function evalState(runId: string, runFailed: boolean) {
     const config = configuration(runId);
@@ -27,7 +31,7 @@ export function reviewApi(storage: ReturnType<typeof openStorage>,
     const evals = storage.scores.results(runId, config.definitions);
     return {
       verdict: decide(evals, config.gates, { runFailed, problems: config.problems }),
-      evals, gates: config.gates, problems: config.problems,
+      evals, gates: config.gates, problems: [...config.problems, ...config.notes],
     };
   }
   api.use("*", async (c,next) => {

@@ -63,13 +63,14 @@ function parseDefinition(text: string, fallbackName: string) {
     const at = line.indexOf(":");
     if (at > 0) fields.set(line.slice(0, at).trim(), line.slice(at + 1).trim().replace(/^["']|["']$/g, ""));
   }
-  const weight = Number(fields.get("weight") ?? 1);
+  const declared = Number(fields.get("weight") ?? 1);
+  const weight = Number.isInteger(declared) ? declared : 1;
   const name = fields.get("name") ?? fallbackName;
   const rubric = matched[2]!.trim();
   return evalDefinitionSchema.parse({
     name,
     description: fields.get("description") ?? "",
-    weight: Number.isInteger(weight) ? weight : 1,
+    weight,
     rubric,
     digest: digestOf(name, weight, rubric),
     source: "repository" as const,

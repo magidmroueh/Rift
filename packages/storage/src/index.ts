@@ -81,6 +81,8 @@ const migrations = [
   deltaMigration,
   sessionsMigration,
   scoresMigration,
+  // Without this a review is gated by whichever checkout was seen last, not its own.
+  "ALTER TABLE targets ADD COLUMN worktreeId TEXT REFERENCES worktrees(id);",
 ];
 
 function migrate(db: Database, path: string, directory: string) {
@@ -184,21 +186,25 @@ export function openStorage(directory: string) {
     getWorktree(id: string) {
       return db.select().from(worktrees).where(eq(worktrees.id, id)).get();
     },
-    saveTarget(changes: ChangeSet) {
+    saveTarget(changes: ChangeSet, worktreeId?: string) {
       const bytes = canonicalBytes(changes);
       if (bytes.byteLength > maxBlob) throw new Error("diff_limit");
       const fingerprint = this.putArtifact(bytes, "application/vnd.rift.changes+json");
+      const tree = worktreeId ?? (changes.schemaVersion === 2 ? changes.worktreeId : null);
       const stmt = sqlite.query<
         { id: string },
-        [string, string, string, number]
+        [string, string, string, number, string | null]
       >(
-        "INSERT INTO targets VALUES (?, ?, ?, ?) ON CONFLICT(repositoryId, fingerprint) DO UPDATE SET fingerprint=excluded.fingerprint RETURNING id",
+        `INSERT INTO targets VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(repositoryId, fingerprint) DO UPDATE SET fingerprint=excluded.fingerprint,
+           worktreeId=COALESCE(excluded.worktreeId, targets.worktreeId) RETURNING id`,
       );
       const row = stmt.get(
         randomUUID(),
         changes.repositoryId,
         fingerprint,
         Date.now(),
+        tree ?? null,
       );
       if (!row) throw new Error("Could not save frozen target.");
       return { id: row.id, fingerprint, changes };
@@ -297,17 +303,21 @@ export function openStorage(directory: string) {
     reviews: offlineReviews(sqlite, id => store.getTarget(id)),
     sessions: sessionStore(sqlite),
     scores: scoreStore(sqlite),
-    /** Where `.rift` lives for a repository: its most recently seen checkout, else the common dir. */
-    checkoutRoot(repositoryId: string) {
-      const tree = sqlite.query<{ root: string }, [string]>(
-        "SELECT root FROM worktrees WHERE repositoryId=? ORDER BY lastSeenAt DESC,rowid DESC LIMIT 1").get(repositoryId);
-      if (tree) return tree.root;
-      return sqlite.query<{ commonDir: string }, [string]>(
-        "SELECT commonDir FROM repositories WHERE id=?").get(repositoryId)?.commonDir ?? null;
-    },
-    repositoryOfRun(runId: string) {
-      return sqlite.query<{ repositoryId: string }, [string]>(
-        "SELECT t.repositoryId FROM review_runs r JOIN targets t ON t.id=r.targetId WHERE r.id=?").get(runId)?.repositoryId ?? null;
+    /**
+     * Where `.rift` lives for one review: the checkout its target was captured in. Falling back to
+     * the most recently seen checkout would let one branch's gates decide another branch's review,
+     * so that only applies to a target captured before the checkout was recorded.
+     */
+    checkoutRootOfRun(runId: string) {
+      const row = sqlite.query<{ repositoryId: string; root: string | null; commonDir: string }, [string]>(`
+        SELECT t.repositoryId, w.root, p.commonDir
+        FROM review_runs r JOIN targets t ON t.id=r.targetId JOIN repositories p ON p.id=t.repositoryId
+        LEFT JOIN worktrees w ON w.id=t.worktreeId WHERE r.id=?`).get(runId);
+      if (!row) return null;
+      if (row.root) return { repositoryId: row.repositoryId, root: row.root, exact: true };
+      const fallback = sqlite.query<{ root: string }, [string]>(
+        "SELECT root FROM worktrees WHERE repositoryId=? ORDER BY lastSeenAt DESC,rowid DESC LIMIT 1").get(row.repositoryId);
+      return { repositoryId: row.repositoryId, root: fallback?.root ?? row.commonDir, exact: false };
     },
   };
 }

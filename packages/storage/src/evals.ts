@@ -25,7 +25,7 @@ export function scoreStore(db: Database) {
   const history = db.query<Point, [string, string, number, number]>(`
     SELECT s.runId,s.name,s.score,r.createdAt AS at
     FROM review_scores s JOIN review_runs r ON r.id=s.runId JOIN targets t ON t.id=r.targetId
-    WHERE t.repositoryId=? AND r.mode=? AND r.createdAt<=? AND r.rowid<>?
+    WHERE t.repositoryId=? AND r.mode=? AND (r.createdAt,r.rowid)<(?,?)
     ORDER BY r.createdAt DESC,r.rowid DESC`);
   const runInfo = db.query<{ repositoryId: string; mode: string | null; createdAt: number; rowid: number }, [string]>(`
     SELECT t.repositoryId,r.mode,r.createdAt,r.rowid FROM review_runs r JOIN targets t ON t.id=r.targetId WHERE r.id=?`);
@@ -52,11 +52,7 @@ export function scoreStore(db: Database) {
       const scored = new Map(current.all(runId).map((row) => [row.name, row]));
       const earlier = new Map<string, Point[]>();
       if (info?.mode) {
-        const seen = new Set<string>();
         for (const point of history.all(info.repositoryId, info.mode, info.createdAt, info.rowid)) {
-          const key = `${point.name}:${point.runId}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
           const list = earlier.get(point.name) ?? [];
           if (list.length < window - 1) list.push(point);
           earlier.set(point.name, list);

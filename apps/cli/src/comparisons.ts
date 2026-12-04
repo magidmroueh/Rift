@@ -1,8 +1,7 @@
 import { resolve } from "node:path";
-import { comparisonRequest, registerRepo, RiftError, startReview } from "@rift/client";
+import { comparisonRequest, getReview, registerRepo, RiftError, startReview } from "@rift/client";
 import { captureSchema, type Discovery, type FrozenComparison } from "@rift/contracts";
 import type { Command } from "commander";
-import { getReview } from "@rift/client";
 import { launchBrowser, signInUrl } from "./browser";
 
 const arrow: Record<string, string> = {

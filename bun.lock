@@ -42,7 +42,6 @@
       "version": "0.1.0",
       "dependencies": {
         "@rift/contracts": "workspace:*",
-        "@rift/evals": "workspace:*",
       },
     },
     "packages/contracts": {

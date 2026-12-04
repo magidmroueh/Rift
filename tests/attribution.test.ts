@@ -220,7 +220,7 @@ test("v7 upgrades a populated v6 database and keeps its reviews, findings and ev
     });
     w.store.close();
     const db = new Database(join(w.directory, "rift.sqlite"));
-    db.exec(`DROP TABLE review_scores; DROP TABLE attribution_overrides; DROP TABLE session_edit_lines; DROP TABLE session_edits;
+    db.exec(`ALTER TABLE targets DROP COLUMN worktreeId; DROP TABLE review_scores; DROP TABLE attribution_overrides; DROP TABLE session_edit_lines; DROP TABLE session_edits;
       DROP TABLE session_sources; ALTER TABLE review_claims DROP COLUMN attribution;
       ALTER TABLE review_claims DROP COLUMN attributionSessions; PRAGMA user_version=6;`);
     db.close();

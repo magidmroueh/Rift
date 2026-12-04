@@ -44,7 +44,7 @@ function workspace() {
     mode: "parent", parent: 1, files,
   });
   return {
-    directory, checkout, store, repositoryId, send,
+    directory, checkout, store, repositoryId, send, probe,
     defineEval(name: string, weight = 1, rubric = "Score it.") {
       mkdirSync(join(checkout, ".rift", "evals"), { recursive: true });
       writeFileSync(join(checkout, ".rift", "evals", `${name}.md`), definition(name, weight, rubric));
@@ -53,8 +53,8 @@ function workspace() {
       mkdirSync(join(checkout, ".rift"), { recursive: true });
       writeFileSync(join(checkout, ".rift", "gates.toml"), text);
     },
-    async run(seed: string, added: string[] = ["const a = 1;"]) {
-      const target = store.saveTarget(changes([file("src/a.ts", added)], seed));
+    async run(seed: string, added: string[] = ["const a = 1;"], worktreeId?: string) {
+      const target = store.saveTarget(changes([file("src/a.ts", added)], seed), worktreeId);
       const started = await (await send("POST", "", { targetId: target.id })).json();
       return started.id as string;
     },
@@ -277,5 +277,50 @@ test("scores survive a restart and a queued run refuses them", async () => {
     reopened?.close();
     rmSync(w.directory, { recursive: true, force: true });
     rmSync(w.checkout, { recursive: true, force: true });
+  }
+});
+
+test("a review is gated by the checkout it was captured in, not the one seen most recently", async () => {
+  const w = workspace();
+  const other = mkdtempSync(join(tmpdir(), "rift-evals-other-"));
+  try {
+    // Two checkouts of one repository, each with its own policy.
+    w.defineEval("correctness");
+    w.gates("minimum = 70\nrequireStable = false\n");
+    mkdirSync(join(other, ".rift", "evals"), { recursive: true });
+    writeFileSync(join(other, ".rift", "evals", "correctness.md"), definition("correctness", 1, "Score it."));
+    writeFileSync(join(other, ".rift", "gates.toml"), "minimum = 95\nrequireStable = false\n");
+    const second = w.store.register({
+      ...w.probe, worktree: { root: other, gitDirIdentity: "fixture-tree-2:" + other },
+    }).worktree!;
+    const first = w.store.getWorktree(
+      w.store.register(w.probe).worktree!.id)!;
+    expect(second.id).not.toBe(first.id);
+
+    const lenient = await w.run("1", ["const a = 1;"], first.id);
+    const strict = await w.run("2", ["const b = 2;"], second.id);
+    await w.score(lenient, [{ name: "correctness", score: 80, rationale: "fine" }]);
+    await w.score(strict, [{ name: "correctness", score: 80, rationale: "fine" }]);
+
+    // The same score clears one checkout's gate and trips the other's.
+    expect((await w.read(lenient)).verdict.state).toBe("ready");
+    expect((await w.read(strict)).verdict).toMatchObject({ state: "human_required" });
+    expect((await w.read(strict)).verdict.reasons[0].detail).toContain("below 95");
+
+    // Touching the strict checkout last must not change the lenient review's verdict.
+    w.store.register({ ...w.probe, worktree: { root: other, gitDirIdentity: "fixture-tree-2:" + other } });
+    expect((await w.read(lenient)).verdict.state).toBe("ready");
+
+    // A target captured before checkouts were recorded still resolves, and says so.
+    const legacy = await w.run("3", ["const c = 3;"]);
+    const state = await w.read(legacy);
+    expect(state.problems.some((problem: string) => problem.includes("predates checkout tracking"))).toBe(true);
+    // A degraded lookup warns but still decides, so upgrading an installation does not block old reviews.
+    expect(state.verdict.state).toBe("pending");
+    await w.score(legacy, [{ name: "correctness", score: 99, rationale: "fine" }]);
+    expect((await w.read(legacy)).verdict.state).toBe("ready");
+  } finally {
+    w.close();
+    rmSync(other, { recursive: true, force: true });
   }
 });

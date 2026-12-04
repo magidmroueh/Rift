@@ -48,7 +48,7 @@ export function comparisonApi(storage: Storage, authorized: (value?: string) => 
       return c.json({ code }, 422);
     }
     if (!await matches().catch(() => false)) return c.json({ code: "registration_changed" }, 409);
-    return c.json(storage.saveTarget(changes));
+    return c.json(storage.saveTarget(changes, worktreeId));
   });
   api.get("/:id", (c) => {
     const id = targetIdSchema.safeParse(c.req.param("id"));
