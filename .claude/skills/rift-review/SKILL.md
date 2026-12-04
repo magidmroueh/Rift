@@ -35,7 +35,7 @@ It prints JSON and writes nothing. You get:
 - `unexplainedFiles` — files no session turn accounts for.
 - `warnings` — read them. No transcript means no reasons are available, and the record must say so rather than invent them.
 
-Shell edits count: a step is recorded when a `Bash` command names a changed file, because agents routinely edit through `sed` or a patch script.
+Shell edits count: a step is recorded when a `Bash` command writes a changed file, because agents routinely edit through `sed` or a patch script. Commands that only read a file are ignored, so a `grep` or a test run never becomes a decision's reason.
 
 ## 3. Compose the record
 

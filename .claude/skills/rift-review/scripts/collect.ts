@@ -140,6 +140,39 @@ function transcripts() {
   return candidates;
 }
 
+/** Targets a shell command names outright: a redirect, tee, move, copy, touch or remove. */
+const namedTargets = [
+  /(?:^|[|;&(]|\s)>>?\s*["']?([^\s"'|;&)]+)/g,
+  /\btee\s+(?:-\S+\s+)*["']?([^\s"'|;&)]+)/g,
+  /\b(?:mv|cp|install)\s+(?:-\S+\s+)*\S+\s+["']?([^\s"'|;&)]+)/g,
+  /\b(?:touch|rm|unlink)\s+(?:-\S+\s+)*["']?([^\s"'|;&)]+)/g,
+];
+
+/**
+ * In-place editors and script writes do not put their target anywhere parseable, so for these a
+ * changed path mentioned anywhere in the command counts as written.
+ */
+const rewrites =
+  /\bsed\s+(?:-\S+\s+)*-i|\bperl\s+(?:-\S+\s+)*-i|\bpatch\b|\bgit\s+(?:apply|restore|rm|mv|checkout\s+--)\b|write_text\(|writeFileSync\(|writeFile\(|\.write\(|open\([^)]{0,120}["']w[btx+]*["']/;
+
+/**
+ * Which files a shell command writes. Naming a path is not enough: `grep x a.ts`, `cat a.ts` and
+ * `bun test a.ts` all read it. Recording a read as an edit attributes a decision to the wrong
+ * turn, which is worse than recording no reason at all, so an unrecognised command writes nothing.
+ */
+export function shellWrites(command: string, changed: Set<string>) {
+  const mentioned = [...changed].filter((file) => command.includes(file));
+  if (!mentioned.length) return [];
+  const targets = new Set<string>();
+  for (const pattern of namedTargets) {
+    for (const match of command.matchAll(pattern)) targets.add(match[1]!);
+  }
+  const named = mentioned.filter((file) =>
+    [...targets].some((target) => target === file || target.endsWith(`/${file}`)));
+  if (named.length) return named;
+  return rewrites.test(command) ? mentioned : [];
+}
+
 /** One turn per prompt, with each edit keeping the reason the agent gave at that moment. */
 function collectTurns(paths: string[], changed: Set<string>): Turn[] {
   const turns: Turn[] = [];
@@ -188,10 +221,10 @@ function collectTurns(paths: string[], changed: Set<string>): Turn[] {
           add(input.file_path.startsWith(dir) ? input.file_path.slice(dir.length).replace(/^\//, "") : input.file_path);
           continue;
         }
-        // Agents routinely edit through the shell, with sed, a heredoc or a patch script. Those
-        // writes are invisible unless the command itself is read, so take any changed path it names.
+        // Agents routinely edit through the shell, so those writes have to be read out of the
+        // command itself. Only writes count: see shellWrites.
         if (part.name === "Bash" && typeof input.command === "string") {
-          for (const file of changed) if (input.command.includes(file)) add(file);
+          for (const file of shellWrites(input.command, changed)) add(file);
         }
       }
       // The reason stands until the agent says something else, so consecutive edits keep it.
@@ -209,18 +242,21 @@ function collectTurns(paths: string[], changed: Set<string>): Turn[] {
   return relevant;
 }
 
-const change = collectChange();
-const changed = new Set(change.map((file) => file.path));
-const turns = collectTurns(transcripts(), changed);
-const covered = new Set(turns.flatMap((turn) => turn.steps.flatMap((step) => step.files)));
-const unexplainedFiles = [...changed].filter((file) => !covered.has(file));
+// Guarded so the helpers above can be imported and tested without running a collection.
+if (import.meta.main) {
+  const change = collectChange();
+  const changed = new Set(change.map((file) => file.path));
+  const turns = collectTurns(transcripts(), changed);
+  const covered = new Set(turns.flatMap((turn) => turn.steps.flatMap((step) => step.files)));
+  const unexplainedFiles = [...changed].filter((file) => !covered.has(file));
 
-console.log(JSON.stringify({
-  kind,
-  directory: dir,
-  branch: git("rev-parse", "--abbrev-ref", "HEAD").trim(),
-  change,
-  turns,
-  unexplainedFiles,
-  warnings,
-}, null, 1));
+  console.log(JSON.stringify({
+    kind,
+    directory: dir,
+    branch: git("rev-parse", "--abbrev-ref", "HEAD").trim(),
+    change,
+    turns,
+    unexplainedFiles,
+    warnings,
+  }, null, 1));
+}
