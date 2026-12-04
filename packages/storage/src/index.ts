@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { eq } from "drizzle-orm";
 import { canonicalBytes, changeSetSchema, type ChangeSet, type RepositoryProbe, type Registration } from "@rift/contracts";
+import { offlineReviews, reviewsMigration } from "./reviews";
 import { artifacts, repositories, worktrees } from "./schema";
 
 function privateDir(path: string) {
@@ -73,6 +74,7 @@ const migrations = [
     fingerprint TEXT NOT NULL REFERENCES artifacts(digest), createdAt INTEGER NOT NULL,
     UNIQUE(repositoryId, fingerprint)
   ) STRICT;`,
+  reviewsMigration,
 ];
 
 function migrate(db: Database, path: string, directory: string) {
@@ -284,5 +286,5 @@ export function openStorage(directory: string) {
       }
     },
   };
-  return store;
+  return { ...store, reviews: offlineReviews(sqlite, id => store.getTarget(id)) };
 }

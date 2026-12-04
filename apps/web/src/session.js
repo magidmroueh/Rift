@@ -2,6 +2,10 @@ const heading = document.querySelector("h1");
 const status = document.querySelector('[role="status"]');
 const token = new URLSearchParams(location.hash.slice(1)).get("bootstrap");
 if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+// A sign-in link opened in a tab already showing this page is a fragment change, not a load.
+addEventListener("hashchange", () => {
+  if (new URLSearchParams(location.hash.slice(1)).has("bootstrap")) location.reload();
+});
 
 try {
   if (token) {
@@ -21,4 +25,13 @@ try {
   }
 } catch (error) {
   status.textContent = error.message;
+}
+
+if (heading.textContent === "Local daemon connected") {
+  try {
+    const { openWorkspace } = await import("./review.js");
+    await openWorkspace();
+  } catch (error) {
+    status.textContent = error.message;
+  }
 }
