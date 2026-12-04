@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "rift": {
-      "command": "bun",
-      "args": ["apps/cli/src/index.ts", "mcp"]
-    }
-  }
-}
