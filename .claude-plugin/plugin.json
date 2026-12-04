@@ -1,0 +1,12 @@
+{
+  "name": "rift-review",
+  "displayName": "Rift Review",
+  "description": "Review a change as a record of decisions: who decided what, why, what the behaviour was before and after, and whether the code does what the decision says.",
+  "author": {
+    "name": "Magid Mroueh",
+    "url": "https://github.com/magidmroueh"
+  },
+  "homepage": "https://github.com/magidmroueh/Rift",
+  "repository": "https://github.com/magidmroueh/Rift",
+  "keywords": ["code-review", "decisions", "agent", "git", "provenance"]
+}

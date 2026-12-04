@@ -8,7 +8,20 @@ It is a Claude Code skill. It needs `git` and `bun` and nothing else: no daemon,
 
 ## Install
 
-Copy `.claude/skills/rift-review/` into your own repository's `.claude/skills/`, or into `~/.claude/skills/` to have it everywhere.
+```
+/plugin install rift-review --marketplace magidmroueh/Rift
+```
+
+On Claude Code before 2.1.275, add the marketplace first:
+
+```
+/plugin marketplace add magidmroueh/Rift
+/plugin install rift-review@rift
+```
+
+Or copy `skills/rift-review/` into a project's `.claude/skills/`, or into `~/.claude/skills/` to have it everywhere.
+
+It needs `bun` and `git` on the PATH, and nothing else.
 
 ## Use
 

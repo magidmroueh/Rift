@@ -6,7 +6,7 @@
     "build": "tsc --project tsconfig.json",
     "typecheck": "tsc --project tsconfig.json",
     "test": "bun test",
-    "review": "bun .claude/skills/rift-review/scripts/collect.ts"
+    "review": "bun skills/rift-review/scripts/collect.ts"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",

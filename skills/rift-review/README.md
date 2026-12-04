@@ -6,21 +6,33 @@ A diff tells you what the characters became. When an agent writes most of the co
 
 ## Install
 
-For one project, copy `rift-review/` into that repository's `.claude/skills/`. For every project, copy it into `~/.claude/skills/` instead:
+As a plugin, which is the usual way:
+
+```
+/plugin marketplace add magidmroueh/Rift
+/plugin install rift-review@rift
+```
+
+Or copy the directory yourself. For one project, put `rift-review/` in that repository's
+`.claude/skills/`. For every project, put it in `~/.claude/skills/`:
 
 ```sh
 mkdir -p ~/.claude/skills
-cp -R /path/to/Rift/.claude/skills/rift-review ~/.claude/skills/
+cp -R /path/to/Rift/skills/rift-review ~/.claude/skills/
 ```
 
-Either way, say **review this** in Claude Code from the project you want reviewed. It needs `bun` and `git` on the PATH, and nothing else: no daemon, no database, no server, no API key.
+Either way, say **review this** in Claude Code from the project you want reviewed. It needs `bun`
+and `git` on the PATH, and nothing else: no daemon, no database, no server, no API key.
 
 ## Use
 
 Say "review this" in Claude Code. Or run the collector directly to see what it feeds the reviewer:
 
 ```sh
-RIFT=$(ls .claude/skills/rift-review/scripts/collect.ts ~/.claude/skills/rift-review/scripts/collect.ts 2>/dev/null | head -1)
+RIFT=$(ls "${CLAUDE_PLUGIN_ROOT:-/nonexistent}/skills/rift-review/scripts/collect.ts" \
+          skills/rift-review/scripts/collect.ts \
+          .claude/skills/rift-review/scripts/collect.ts \
+          ~/.claude/skills/rift-review/scripts/collect.ts 2>/dev/null | head -1)
 
 bun "$RIFT" --kind worktree --dir .
 bun "$RIFT" --kind staged

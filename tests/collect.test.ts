@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const script = join(import.meta.dir, "..", ".claude", "skills", "rift-review", "scripts", "collect.ts");
+const script = join(import.meta.dir, "..", "skills", "rift-review", "scripts", "collect.ts");
 
 function repo() {
   const root = mkdtempSync(join(tmpdir(), "rift-skill-"));
@@ -102,7 +102,7 @@ test("turns keep each edit's own reason, count shell edits and skip subagent wor
   } finally { r.close(); }
 });
 
-import { shellWrites } from "../.claude/skills/rift-review/scripts/collect";
+import { shellWrites } from "../skills/rift-review/scripts/collect";
 
 const changed = new Set(["src/auth.ts", "src/store.ts", "tests/auth.test.ts"]);
 
