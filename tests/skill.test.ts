@@ -47,11 +47,13 @@ test("the documented command resolves the script wherever the skill is installed
     expect(command).not.toBeNull();
     expect(command![1]).toContain(".claude/skills/rift-review/scripts/collect.ts");
     expect(command![1]).toContain("~/.claude/skills/rift-review/scripts/collect.ts");
-    expect(text).toContain('bun "$RIFT"');
+    // Either runtime will do, so the command must pick one rather than assume bun is present.
+    expect(text).toContain("command -v bun || command -v node");
+    expect(text).toContain('"$RUNTIME" "$RIFT"');
   }
   // No instruction may hardcode one install location as the script to run.
-  expect(skill + readme).not.toMatch(/bun \.claude\/skills/);
-  expect(skill + readme).not.toMatch(/bun skills\//);
+  expect(skill + readme).not.toMatch(/(?:bun|node) \.claude\/skills/);
+  expect(skill + readme).not.toMatch(/(?:bun|node) skills\//);
 });
 
 test("the repository publishes the skill as a plugin", () => {
@@ -90,13 +92,32 @@ test("the brief holds the rules that make this a decision record, not a diff rev
   expect(skill).toContain("subagent");
 });
 
-test("the skill needs nothing but git and bun", () => {
+test("a reviewer that cannot run the collector stops instead of improvising", () => {
+  // Observed in the eval suite: with git unreachable, the subagent rebuilt the diff by reading
+  // .git directly and still emitted a record carrying a tally, authorship and "no recorded
+  // reason" lines. None of those had been checked against anything, and the record was
+  // indistinguishable from a real one. That is the failure the whole skill exists to prevent.
+  expect(brief).toContain("If the collector does not run, stop.");
+  expect(brief).toMatch(/not by reading `\.git` directly/);
+  expect(brief).toMatch(/worse than returning nothing/);
+});
+
+test("the skill needs nothing but git and a JavaScript runtime", () => {
   // The point of collapsing to a skill: no database, no server, no network, no workspace imports.
   for (const gone of ["bun:sqlite", "Bun.serve", "fetch(", "@rift/", "require(", "127.0.0.1"]) {
     expect(script).not.toContain(gone);
   }
+  // Nothing bun-only may creep back in: the collector has to run under node too, and a runtime
+  // global or a bun-only import.meta field would fail only for the users who do not have bun.
+  // Prose is stripped first, so a comment may name the thing it is warning against.
+  const code = script
+    .split("\n")
+    .filter((line) => !/^\s*(?:\/\/|\*|\/\*)/.test(line))
+    .join("\n");
+  expect(code).not.toMatch(/\bBun\./);
+  expect(code).not.toMatch(/import\.meta\.main/);
   // Everything it reads comes from git and the local filesystem.
-  expect(script).toContain("Bun.spawnSync");
+  expect(script).toContain("spawnSync");
   expect(script).toContain("readFileSync");
   const imports = [...script.matchAll(/from "([^"]+)"/g)].map((match) => match[1]!);
   expect(imports.every((name) => name.startsWith("node:"))).toBe(true);

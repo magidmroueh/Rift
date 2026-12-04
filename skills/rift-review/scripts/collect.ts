@@ -3,16 +3,20 @@
  * Collects everything a reviewer needs for one change, with no daemon and no database:
  * the hunks from git, and the prompts and agent reasoning from the local session transcripts.
  *
- *   bun collect.ts --kind worktree [--dir .]
- *   bun collect.ts --kind staged
- *   bun collect.ts --kind commit --rev HEAD
- *   bun collect.ts --kind compare --base main --head HEAD
+ * Runs under Bun, or under Node 22.18 and later, which strips the types natively.
+ *
+ *   bun collect.ts  --kind worktree [--dir .]
+ *   node collect.ts --kind staged
+ *   node collect.ts --kind commit --rev HEAD
+ *   node collect.ts --kind compare --base main --head HEAD
  *
  * Writes JSON to stdout. Nothing is written to the repository.
  */
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 type Hunk = { id: string; header: string; text: string; omitted: "credential" | null };
 type FileChange = { path: string; status: string; hunks: Hunk[]; omitted: string | null };
@@ -28,9 +32,10 @@ const kind = args.get("kind") ?? "worktree";
 const warnings: string[] = [];
 
 function git(...parameters: string[]) {
-  const proc = Bun.spawnSync(["git", "--no-pager", ...parameters], { cwd: dir });
-  if (proc.exitCode !== 0) throw new Error(`git ${parameters[0]} failed: ${proc.stderr.toString().trim()}`);
-  return proc.stdout.toString();
+  const proc = spawnSync("git", ["--no-pager", ...parameters], { cwd: dir, encoding: "utf8", maxBuffer: 1 << 28 });
+  if (proc.error) throw proc.error;
+  if (proc.status !== 0) throw new Error(`git ${parameters[0]} failed: ${(proc.stderr ?? "").trim()}`);
+  return proc.stdout;
 }
 
 /** A hunk is withheld only when it carries a credential value, never for naming one. */
@@ -258,7 +263,10 @@ function collectTurns(paths: string[], changed: Set<string>): Turn[] {
 }
 
 // Guarded so the helpers above can be imported and tested without running a collection.
-if (import.meta.main) {
+// Compared by URL rather than import.meta.main so this runs the same under node and bun.
+const invokedDirectly = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (invokedDirectly) {
   const change = collectChange();
   const changed = new Set(change.map((file) => file.path));
   const turns = collectTurns(transcripts(), changed);

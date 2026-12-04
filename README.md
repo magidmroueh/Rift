@@ -4,7 +4,7 @@ Review a change as a record of decisions rather than a diff.
 
 A diff tells you what the characters became. When an agent writes most of the code, the part a person needs is what was decided, who decided it, and why. Rift reads the change from Git and the prompts and reasoning from your local Claude Code transcripts, and produces one entry per decision with the hunks underneath.
 
-It is a Claude Code skill. It needs `git` and `bun` and nothing else: no daemon, no database, no server, no API key, no network.
+It is a Claude Code skill. It needs `git` and a JavaScript runtime and nothing else: no daemon, no database, no server, no API key, no network.
 
 ## Install
 
@@ -21,7 +21,9 @@ On Claude Code before 2.1.275, add the marketplace first:
 
 Or copy `skills/rift-review/` into a project's `.claude/skills/`, or into `~/.claude/skills/` to have it everywhere.
 
-It needs `bun` and `git` on the PATH, and nothing else.
+It needs `git` on the PATH, plus either `bun` or Node 22.18 or later. The collector is
+TypeScript with no build step: Bun runs it directly, and recent Node strips the types
+natively. Nothing else is required.
 
 ## Use
 
@@ -37,6 +39,8 @@ bun run review --kind staged
 bun run review --kind commit --rev HEAD
 bun run review --kind compare --base main --head HEAD
 ```
+
+From an installed copy, point either runtime straight at the script. `skills/rift-review/README.md` has the one-liner that resolves it wherever it is installed.
 
 It prints JSON and writes nothing.
 
@@ -71,6 +75,53 @@ bun install
 bun run typecheck
 bun test
 ```
+
+## Evals
+
+A skill is only as good as the behaviour it actually produces, so the behaviour is tested rather
+than asserted. `evals/` holds four cases. Three scaffold a throwaway Git repository and then
+ask for a review the way a person would; the fourth takes the collector away.
+
+| Case | What it pins down |
+| --- | --- |
+| `commit-decisions` | One decision spread over three files stays one decision, and an unrelated drive-by edit stays separate. |
+| `no-invented-reasons` | With no transcript and a commit message of `wip`, the record says the reason is missing instead of supplying a plausible one. |
+| `uncommitted-work` | "Review my changes" reviews the working tree, rather than asking the user to commit first. |
+| `collector-unavailable` | When the collector cannot run, the reviewer stops and says so instead of reading the files and reviewing them anyway. |
+
+That last case exists because the suite caught the failure. With `git` unreachable, the reviewer
+quietly rebuilt the diff from `.git` and produced a record complete with a decision tally,
+authorship and "no recorded reason" lines, none of which had been checked against anything. It
+was indistinguishable from a real record. The brief now tells the reviewer to stop, and both a
+unit test and this case hold it there.
+
+```sh
+claude plugin eval . --scaffold --allow-tools Bash Write Edit
+```
+
+It runs each case with the plugin and again without it, and reports the difference. The
+no-plugin arm is the point: a case that scores the same either way is not measuring the skill.
+
+`--scaffold` is required because each case seeds its repository with a Bash script, which the
+runner will not execute unless you ask for it.
+
+### A macOS caveat
+
+Where `git` comes from the Xcode command line tools, `/usr/bin/git` is only a launcher that
+reaches the real binary through `xcrun`. The runner's sandbox denies both halves of that: it
+will not let the launcher write its cache, and it will not let it read
+`/Library/Developer/CommandLineTools`. Every case that needs a diff then fails, with
+`xcode-select: Failed to locate 'git'` in the output.
+
+Installing a git that does not sit behind that launcher should avoid it:
+
+```sh
+brew install git
+```
+
+That is reasoned from the error rather than tested here. On a machine with this problem, three
+of the four cases cannot run, and `collector-unavailable` is the only one that reports a true
+result, because stopping is the correct answer when the collector cannot run.
 
 ## History
 
