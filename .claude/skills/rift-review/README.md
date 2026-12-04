@@ -35,7 +35,7 @@ Each decision carries:
 
 Claude Code writes a transcript per session under `~/.claude/projects/`. The collector matches the one for your checkout, walking up to the parent project so linked worktrees resolve. It groups entries into turns: one prompt, then each edit with the reason the agent gave at that moment.
 
-Shell edits count. Agents routinely patch files with `sed` or a heredoc rather than the Edit tool, so a `Bash` command naming a changed file is recorded as a step. Without that, most of a real session looks unexplained.
+Shell edits count. Agents routinely patch files with `sed` or a heredoc rather than the Edit tool, so a `Bash` command that *writes* a changed file is recorded as a step. Reading one is not an edit: `grep`, `cat`, `git diff` and a test run are ignored, because attributing a read to a turn files a decision under the wrong reason.
 
 Sidechain entries are skipped, so a reviewer subagent's own work is not mistaken for a decision about the code.
 

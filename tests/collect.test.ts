@@ -92,3 +92,52 @@ test("turns keep each edit's own reason, count shell edits and skip subagent wor
     expect(out.warnings).toEqual([]);
   } finally { r.close(); }
 });
+
+import { shellWrites } from "../.claude/skills/rift-review/scripts/collect";
+
+const changed = new Set(["src/auth.ts", "src/store.ts", "tests/auth.test.ts"]);
+
+test("a shell command that only reads a file is not an edit", () => {
+  // Attributing a read to a turn puts a decision under the wrong reason, which is worse
+  // than recording no reason at all.
+  const reads = [
+    "cat src/auth.ts",
+    "grep -n 'verify' src/auth.ts",
+    "head -20 src/auth.ts && wc -l src/store.ts",
+    "sed -n '1,40p' src/auth.ts",
+    "bun test tests/auth.test.ts",
+    "git diff src/auth.ts",
+    "git log --oneline -- src/auth.ts",
+    "rg --files-with-matches token src/auth.ts",
+    "python3 -c \"print(open('src/auth.ts').read())\"",
+    "bun test > /tmp/out.log",
+  ];
+  for (const command of reads) {
+    expect(`${command} -> ${shellWrites(command, changed).join(",")}`).toBe(`${command} -> `);
+  }
+});
+
+test("a shell command that writes a file is an edit, and only the file it writes", () => {
+  const writes: [string, string[]][] = [
+    ["sed -i '' s/one/two/ src/auth.ts", ["src/auth.ts"]],
+    ["perl -i -pe 's/a/b/' src/store.ts", ["src/store.ts"]],
+    ["cat > src/auth.ts <<'EOF'\nexport const a = 1;\nEOF", ["src/auth.ts"]],
+    ["echo 'x' >> src/store.ts", ["src/store.ts"]],
+    ["cp /tmp/new.ts src/auth.ts", ["src/auth.ts"]],
+    ["rm src/store.ts", ["src/store.ts"]],
+    ["git apply /tmp/fix.patch # touches src/auth.ts", ["src/auth.ts"]],
+    ["python3 - <<'PY'\np = pathlib.Path('src/auth.ts')\np.write_text(s)\nPY", ["src/auth.ts"]],
+    ["python3 -c \"open('src/store.ts','w').write(x)\"", ["src/store.ts"]],
+    // A command that reads one file and writes another attributes only the one it wrote.
+    ["grep -v skip src/auth.ts > src/store.ts", ["src/store.ts"]],
+  ];
+  for (const [command, expected] of writes) {
+    expect(`${command.slice(0, 28)} -> ${shellWrites(command, changed).sort().join(",")}`)
+      .toBe(`${command.slice(0, 28)} -> ${expected.sort().join(",")}`);
+  }
+});
+
+test("a command naming no changed file writes nothing", () => {
+  expect(shellWrites("sed -i '' s/a/b/ other/file.ts", changed)).toEqual([]);
+  expect(shellWrites("", changed)).toEqual([]);
+});
