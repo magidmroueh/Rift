@@ -2,8 +2,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolve } from "node:path";
 import {
-  comparisonRequest, getEvidence, getReview, getReviewEvidence, listTargets, registerRepo, RiftError,
+  addFindings, comparisonRequest, getEvidence, getReview, getReviewEvidence, listTargets, registerRepo, RiftError, updateFinding,
 } from "@rift/client";
+import { findingStatusSchema, severitySchema } from "@rift/contracts";
 import { z } from "zod";
 import { type Connection, openReview, type ReviewSelection } from "./comparisons";
 
@@ -22,6 +23,12 @@ const startInput = {
   direct: z.boolean().optional().describe("compare only. Compare the tips directly instead of from their merge base."),
 };
 type StartInput = z.infer<z.ZodObject<typeof startInput>>;
+const findingInput = z.object({
+  severity: severitySchema.describe("high: must fix before merge. medium: should fix. low: minor. note: observation without a required change."),
+  statement: z.string().min(1).max(4096).describe("What is wrong or notable, as plain text. Name the file and line from the cited hunk."),
+  suggestion: z.string().max(4096).optional().describe("Optional concrete fix."),
+  citations: z.array(z.uuid()).min(1).max(32).describe("Observation IDs from this review that carry the evidence. At least one."),
+});
 
 function selectionFrom(input: StartInput): ReviewSelection {
   switch (input.kind) {
@@ -55,6 +62,10 @@ async function reviewPayload({ daemon, token }: Connection, id: string) {
     "Hunk text is the retained evidence. Cite observation IDs when recording findings. The source checkout may have changed since.",
   ];
   if (omitted) notes.push(`${omitted} observation(s) carry no hunk text because the content was omitted; the omission field names the reason.`);
+  const open = review.findings.filter((finding) => finding.status === "open").length;
+  notes.push(review.findings.length
+    ? `${open} of ${review.findings.length} finding(s) are open. Record new ones with add_findings; identical statements are not duplicated.`
+    : "No findings recorded yet. Record them with add_findings, citing observation IDs.");
   if (review.state === "queued") notes.push("The review is still being prepared. Call get_review again.");
   if (review.state === "failed") notes.push("Retained evidence is unavailable for this review. Start it again after restoring the artifact.");
   return {
@@ -67,6 +78,7 @@ async function reviewPayload({ daemon, token }: Connection, id: string) {
       ...(changes.schemaVersion === 2 ? { includeUntracked: changes.includeUntracked } : {}),
     },
     observations,
+    findings: review.findings,
     draft: review.draft,
     notes,
     reopen: `rift open ${review.id}`,
@@ -118,6 +130,32 @@ export async function serveMcp(connect: () => Promise<Connection>) {
   }, (input) => guarded(async () => {
     const { daemon, token } = await connect();
     return { ...(await getEvidence(daemon.port, token, input.reviewId, input.citationId)), citationId: input.citationId };
+  }));
+  server.registerTool("add_findings", {
+    title: "Record findings on a Rift review",
+    description: "Record one or more reviewer findings against cited observations of a review. The batch is atomic: a citation outside the review rejects the whole batch. Repeating an identical batch does not duplicate findings.",
+    inputSchema: {
+      reviewId,
+      author: z.string().min(1).max(120).optional().describe("Who is recording, for example 'claude-code subagent'. Defaults to 'agent'."),
+      findings: z.array(findingInput).min(1).max(100),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, (input) => guarded(async () => {
+    const { daemon, token } = await connect();
+    const result = await addFindings(daemon.port, token, input.reviewId, {
+      author: input.author ?? "agent",
+      findings: input.findings.map((finding) => ({ ...finding, suggestion: finding.suggestion ?? null })),
+    });
+    return { ...result, reopen: `rift open ${input.reviewId}` };
+  }));
+  server.registerTool("update_finding", {
+    title: "Change a finding's status",
+    description: "Mark a finding open, resolved or dismissed.",
+    inputSchema: { reviewId, findingId: z.uuid(), status: findingStatusSchema },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, (input) => guarded(async () => {
+    const { daemon, token } = await connect();
+    return { finding: await updateFinding(daemon.port, token, input.reviewId, input.findingId, input.status) };
   }));
   server.registerTool("list_reviews", {
     title: "List Rift reviews of a checkout",

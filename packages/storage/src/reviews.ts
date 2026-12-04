@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
-import { randomUUID } from "node:crypto";
-import type { DraftEdit, FrozenComparison } from "@rift/contracts";
+import { createHash, randomUUID } from "node:crypto";
+import { canonicalBytes, type DraftEdit, type FindingInput, type FindingStatus, type FrozenComparison } from "@rift/contracts";
 
 export const reviewsMigration = `
 CREATE TABLE review_runs (
@@ -18,7 +18,25 @@ CREATE TABLE review_drafts (
   body TEXT NOT NULL, citationId TEXT, FOREIGN KEY(runId,citationId) REFERENCES review_claims(runId,id)
 ) STRICT;`;
 
+export const findingsMigration = `
+CREATE TABLE review_findings (
+  id TEXT PRIMARY KEY, runId TEXT NOT NULL REFERENCES review_runs(id), fingerprint TEXT NOT NULL,
+  author TEXT NOT NULL, severity TEXT NOT NULL CHECK(severity IN ('high','medium','low','note')),
+  statement TEXT NOT NULL, suggestion TEXT,
+  status TEXT NOT NULL CHECK(status IN ('open','resolved','dismissed')),
+  createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, UNIQUE(runId,fingerprint)
+) STRICT;
+CREATE TABLE review_finding_citations (
+  findingId TEXT NOT NULL REFERENCES review_findings(id), runId TEXT NOT NULL, claimId TEXT NOT NULL,
+  position INTEGER NOT NULL, PRIMARY KEY(findingId,claimId),
+  FOREIGN KEY(runId,claimId) REFERENCES review_claims(runId,id)
+) STRICT;`;
+
 type Run = { id: string; targetId: string; state: "queued" | "ready" | "failed" };
+type FindingRow = {
+  id: string; author: string; severity: FindingInput["severity"]; statement: string; suggestion: string | null;
+  status: FindingStatus; createdAt: number; updatedAt: number;
+};
 type Draft = { body: string; revision: number; citationId: string | null };
 type TargetRow = { targetId: string; repositoryId: string; repository: string; createdAt: number; runId: string | null };
 type Claim = { id: string; statement: string; fileIndex: number; hunkIndex: number | null };
@@ -37,6 +55,19 @@ export function offlineReviews(db: Database, load: (id: string) => FrozenCompari
   const draft = db.query<Draft, [string]>("SELECT body,revision,citationId FROM review_drafts WHERE runId=?");
   const citation = db.query<{fileIndex: number; hunkIndex: number | null; targetId: string}, [string,string]>(
     "SELECT fileIndex,hunkIndex,targetId FROM review_claims c JOIN review_runs r ON r.id=c.runId WHERE c.runId=? AND c.id=?");
+  const findingRows = db.query<FindingRow, [string]>(
+    "SELECT id,author,severity,statement,suggestion,status,createdAt,updatedAt FROM review_findings WHERE runId=? ORDER BY createdAt,rowid");
+  const citationRows = db.query<{ findingId: string; claimId: string }, [string]>(
+    "SELECT c.findingId,c.claimId FROM review_finding_citations c JOIN review_findings f ON f.id=c.findingId WHERE f.runId=? ORDER BY c.findingId,c.position");
+  function findings(runId: string) {
+    const cited = new Map<string, string[]>();
+    for (const row of citationRows.all(runId)) {
+      const list = cited.get(row.findingId) ?? [];
+      list.push(row.claimId);
+      cited.set(row.findingId, list);
+    }
+    return findingRows.all(runId).map(row => ({ ...row, citations: cited.get(row.id) ?? [] }));
+  }
   function enqueue(targetId: string) {
     return db.transaction(() => {
       if (!db.query("SELECT 1 FROM targets WHERE id=?").get(targetId)) return null;
@@ -99,7 +130,43 @@ export function offlineReviews(db: Database, load: (id: string) => FrozenCompari
       if (!run) return null;
       const claims = db.query<{id:string;statement:string},[string]>(
         "SELECT id,statement FROM review_claims WHERE runId=? ORDER BY fileIndex,hunkIndex").all(id);
-      return { ...run, claims, draft: draft.get(id) };
+      return { ...run, claims, draft: draft.get(id), findings: findings(id) };
+    },
+    findings,
+    addFindings(runId: string, author: string, inputs: FindingInput[]) {
+      return db.transaction(() => {
+        const run = lookup.get(runId);
+        if (!run) return { status: 404, code: "unknown_review" } as const;
+        if (run.state !== "ready") return { status: 409, code: "review_pending" } as const;
+        const items = inputs.map(input => ({ ...input, citations: [...new Set(input.citations)] }));
+        for (const item of items) for (const claim of item.citations)
+          if (!citation.get(runId, claim)) return { status: 404, code: "unknown_citation" } as const;
+        const now = Date.now();
+        const insert = db.query("INSERT INTO review_findings VALUES(?,?,?,?,?,?,?,'open',?,?) ON CONFLICT(runId,fingerprint) DO NOTHING");
+        const cite = db.query("INSERT INTO review_finding_citations VALUES(?,?,?,?)");
+        const existing = db.query<{ id: string }, [string, string]>("SELECT id FROM review_findings WHERE runId=? AND fingerprint=?");
+        let created = 0;
+        const ids = items.map(item => {
+          // Identical statements from a retried reviewer collapse onto the first record and keep its status.
+          const fingerprint = createHash("sha256")
+            .update(canonicalBytes({ author, ...item, citations: [...item.citations].sort() })).digest("hex");
+          const id = randomUUID();
+          const inserted = insert.run(id, runId, fingerprint, author, item.severity, item.statement, item.suggestion, now, now).changes;
+          if (inserted) {
+            created++;
+            item.citations.forEach((claim, position) => cite.run(id, runId, claim, position));
+            return id;
+          }
+          return existing.get(runId, fingerprint)!.id;
+        });
+        const all = new Map(findings(runId).map(finding => [finding.id, finding]));
+        return { status: 200, created, findings: ids.map(id => all.get(id)!) } as const;
+      }).immediate();
+    },
+    updateFinding(runId: string, findingId: string, status: FindingStatus) {
+      const row = db.query<{ id: string }, [string, number, string, string]>(
+        "UPDATE review_findings SET status=?,updatedAt=? WHERE runId=? AND id=? RETURNING id").get(status, Date.now(), runId, findingId);
+      return row ? findings(runId).find(finding => finding.id === row.id) ?? null : null;
     },
     evidence(runId: string, id: string) {
       const reference = citation.get(runId,id);

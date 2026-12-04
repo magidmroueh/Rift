@@ -75,6 +75,31 @@ test("rift review lands on the staged changes in the browser, keeps a stale draf
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.getByText("Saved locally · revision 1")).toBeVisible();
 
+    const statement = "The staged line replaces base without a test.";
+    const recorded = await page.evaluate(async ({ id, statement }) => {
+      const state = await (await fetch(`/api/v1/reviews/${id}`)).json();
+      const response = await fetch(`/api/v1/reviews/${id}/findings`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ author: "fixture agent", findings: [{
+          severity: "high", statement, suggestion: "Add a regression test for a.", citations: [state.claims[0].id],
+        }] }),
+      });
+      return response.status;
+    }, { id: reviewId, statement });
+    expect(recorded).toBe(200);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Findings · 1 open of 1" })).toBeVisible();
+    const finding = page.locator(".finding", { hasText: statement });
+    await expect(finding.getByText("High")).toBeVisible();
+    await expect(finding.getByText("Suggested · Add a regression test for a.")).toBeVisible();
+    await expect(finding.getByText("fixture agent", { exact: false })).toBeVisible();
+    await finding.getByRole("button", { name: "Show evidence" }).click();
+    await expect(evidence.locator("pre")).toContainText("+index");
+    await expect(page.getByRole("button", { name: "Modified a · line 1" })).toHaveAttribute("aria-current", "true");
+    await finding.getByRole("button", { name: "Dismiss" }).click();
+    await expect(finding.getByText("dismissed")).toBeVisible();
+    await expect(finding.getByRole("button", { name: "Reopen" })).toBeVisible();
+
     const other = await context.newPage();
     await other.goto(`${url.origin}/?review=${reviewId}`);
     await expect(other.getByLabel("Review notes")).toHaveValue("The staged change looks right.");
@@ -107,6 +132,8 @@ test("rift review lands on the staged changes in the browser, keeps a stale draf
     await page.getByRole("button", { name: "Modified a · line 1" }).click();
     await expect(evidence.locator("pre")).toContainText("+index");
     await expect(page.getByRole("link", { name: "All reviews" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Findings · 0 open of 1" })).toBeVisible();
+    await expect(page.locator(".finding", { hasText: statement }).getByText("dismissed")).toBeVisible();
   } finally {
     await context.close();
     await fixture.close();

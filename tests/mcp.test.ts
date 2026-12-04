@@ -47,7 +47,9 @@ test("the MCP server starts, reads and lists reviews of a checkout, names captur
       stderr: "pipe",
     }));
     const tools = await client.listTools();
-    expect(tools.tools.map((tool) => tool.name).sort()).toEqual(["get_evidence", "get_review", "list_reviews", "start_review"]);
+    expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
+      "add_findings", "get_evidence", "get_review", "list_reviews", "start_review", "update_finding",
+    ]);
 
     const started = await call("start_review", { directory: root, kind: "worktree" });
     expect(started.error).toBeNull();
@@ -91,6 +93,26 @@ test("the MCP server starts, reads and lists reviews of a checkout, names captur
     const reopened = await call("get_review", { reviewId: started.data.review.id });
     expect(reopened.data).toEqual(started.data);
     expect(JSON.parse(await fixture.cli("status", "--json")).status).toBe("running");
+
+    const statement = "Line 1 of a now says working, but nothing reads it.";
+    const recorded = await call("add_findings", { reviewId: started.data.review.id, findings: [
+      { severity: "high", statement, citations: [citation] },
+      { severity: "note", statement: "Consider a test.", suggestion: "Add one.", citations: [citation] },
+    ] });
+    expect(recorded.error).toBeNull();
+    expect(recorded.data.created).toBe(2);
+    expect(recorded.data.findings.map((finding: Payload) => [finding.author, finding.severity, finding.status, finding.citations]))
+      .toEqual([["agent", "high", "open", [citation]], ["agent", "note", "open", [citation]]]);
+    const retried = await call("add_findings", { reviewId: started.data.review.id, findings: [{ severity: "high", statement, citations: [citation] }] });
+    expect(retried.data.created).toBe(0);
+    expect(retried.data.findings[0].id).toBe(recorded.data.findings[0].id);
+    const rejected = await call("add_findings", { reviewId: started.data.review.id, findings: [{ severity: "low", statement: "x", citations: [crypto.randomUUID()] }] });
+    expect(rejected.error?.code).toBe("unknown_citation");
+    const dismissed = await call("update_finding", { reviewId: started.data.review.id, findingId: recorded.data.findings[1].id, status: "dismissed" });
+    expect(dismissed.data.finding.status).toBe("dismissed");
+    const withFindings = await call("get_review", { reviewId: started.data.review.id });
+    expect(withFindings.data.findings.map((finding: Payload) => finding.status)).toEqual(["open", "dismissed"]);
+    expect(withFindings.data.notes.some((note: string) => note.startsWith("1 of 2 finding(s) are open"))).toBe(true);
 
     const commit = await call("start_review", { directory: root, kind: "commit", revision: "HEAD" });
     expect(commit.data.target.mode).toBe("root");

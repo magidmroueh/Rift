@@ -78,6 +78,60 @@ async function dashboard() {
   root.append(more);
 }
 
+const severities = { high: "High", medium: "Medium", low: "Low", note: "Note" };
+
+function findingRow(run, finding, show) {
+  const row = el("li", undefined, "finding " + finding.status);
+  const head = el("div", undefined, "finding-head");
+  head.append(el("span", severities[finding.severity] ?? finding.severity, "severity " + finding.severity),
+    el("strong", finding.statement));
+  row.append(head);
+  if (finding.suggestion) row.append(el("p", "Suggested · " + finding.suggestion, "detail"));
+  const meta = el("small");
+  const state = el("span", finding.status);
+  meta.append(finding.author + " · ", state);
+  row.append(meta);
+  const actions = el("div", undefined, "finding-actions");
+  const cited = finding.citations.map(id => run.claims.find(claim => claim.id === id)).filter(Boolean);
+  cited.forEach((claim, index) =>
+    actions.append(action(cited.length > 1 ? "Evidence " + (index + 1) : "Show evidence", () => show(claim))));
+  const transitions = el("span");
+  const setStatus = async status => {
+    const updated = await request("/" + run.id + "/findings/" + finding.id, "PATCH", { status });
+    finding.status = updated.status;
+    state.textContent = updated.status;
+    row.className = "finding " + updated.status;
+    render();
+  };
+  function render() {
+    transitions.replaceChildren();
+    if (finding.status === "open")
+      transitions.append(action("Resolve", () => setStatus("resolved")), action("Dismiss", () => setStatus("dismissed")));
+    else transitions.append(action("Reopen", () => setStatus("open")));
+  }
+  render();
+  actions.append(transitions);
+  row.append(actions);
+  return row;
+}
+
+function findingsPanel(run, show) {
+  const panel = el("section", undefined, "panel");
+  panel.setAttribute("aria-label", "Findings");
+  const open = run.findings.filter(finding => finding.status === "open").length;
+  panel.append(el("h2", run.findings.length ? `Findings · ${open} open of ${run.findings.length}` : "Findings"));
+  if (!run.findings.length) {
+    const empty = el("p", "No findings recorded. A reviewer or agent records them against observations with ");
+    empty.append(el("code", "add_findings"), ".");
+    panel.append(empty);
+    return panel;
+  }
+  const list = el("ul", undefined, "findings");
+  for (const finding of run.findings) list.append(findingRow(run, finding, show));
+  panel.append(list);
+  return panel;
+}
+
 function draftEditor(run) {
   const panel = el("section", undefined, "panel");
   panel.append(el("h2", "Local draft"));
@@ -153,8 +207,11 @@ async function review(id) {
   evidence.setAttribute("aria-label", "Retained evidence");
   evidence.append(el("h2","Retained evidence"),el("p","Choose an observation to inspect its source."));
   let selected;
+  const buttons = new Map();
   async function show(claim) {
     selected = claim.id;
+    for (const button of buttons.values()) button.removeAttribute("aria-current");
+    buttons.get(claim.id)?.setAttribute("aria-current", "true");
     evidence.setAttribute("aria-busy","true");
     evidence.replaceChildren(el("h2","Retained evidence"));
     try {
@@ -170,11 +227,13 @@ async function review(id) {
   const list = el("ul", undefined, "claims");
   for (const claim of run.claims) {
     const row = el("li");
-    row.append(action(claim.statement, () => show(claim))); list.append(row);
+    const button = action(claim.statement, () => show(claim));
+    buttons.set(claim.id, button);
+    row.append(button); list.append(row);
   }
   claims.append(run.claims.length ? list : el("p", "This comparison contains no changes."));
   const left = el("div");
-  left.append(claims,evidence);
+  left.append(findingsPanel(run, show),claims,evidence);
   layout.append(left,notes.panel);
   root.append(layout);
 }

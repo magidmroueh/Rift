@@ -105,7 +105,7 @@ test("registration upgrades a v1 artifact database while preserving existing evi
     const digest = original.putArtifact(bytes, "text/plain");
     original.close();
     const db = new Database(join(directory, "rift.sqlite"));
-    db.exec("DROP TABLE review_drafts; DROP TABLE review_claims; DROP TABLE review_runs; DROP TABLE targets; DROP TABLE worktrees; DROP TABLE repositories; PRAGMA user_version=1;");
+    db.exec("DROP TABLE review_finding_citations; DROP TABLE review_findings; DROP TABLE review_drafts; DROP TABLE review_claims; DROP TABLE review_runs; DROP TABLE targets; DROP TABLE worktrees; DROP TABLE repositories; PRAGMA user_version=1;");
     db.close();
     const upgraded = openStorage(directory);
     try {
