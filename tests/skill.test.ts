@@ -56,19 +56,21 @@ test("the documented command resolves the script wherever the skill is installed
   expect(skill + readme).not.toMatch(/(?:bun|node) skills\//);
 });
 
-test("both READMEs give an install an agent can actually run", () => {
-  // "install this skill" plus the repo URL has to be enough. A slash command is typed by a
-  // person into Claude Code; an agent sent to the repository cannot run one, so the shell
-  // form has to be there too, and has to come first.
+test("both READMEs give the standard install, plus one an agent can run", () => {
+  // The convention across the 49 plugins in the official marketplace is a bare slash command
+  // and nothing else: no scope flag, no -y, and no "restart Claude Code", which exactly one
+  // of them mentions. Keep to that. The shell form is the one addition, because a slash
+  // command is typed by a person and an agent sent to this repository cannot run one.
   const root = readFileSync("README.md", "utf8");
   const skillReadme = readFileSync(join(dir, "README.md"), "utf8");
   for (const text of [root, skillReadme]) {
+    expect(text).toContain("/plugin marketplace add magidmroueh/Rift");
+    expect(text).toContain("/plugin install rift-review@rift");
     expect(text).toContain("claude plugin marketplace add magidmroueh/Rift");
-    expect(text).toMatch(/claude plugin install rift-review@rift/);
-    const shell = text.indexOf("claude plugin marketplace add");
-    const slash = text.indexOf("/plugin marketplace add");
-    expect(shell).toBeGreaterThan(-1);
-    if (slash > -1) expect(shell).toBeLessThan(slash);
+    expect(text).toContain("claude plugin install rift-review@rift");
+    // Defaults and unverified claims are noise. --scope user is already the default, and
+    // nothing in `claude plugin install --help` says an install needs a restart.
+    expect(text).not.toMatch(/--scope|--yes|\brestart\b/i);
   }
 });
 
