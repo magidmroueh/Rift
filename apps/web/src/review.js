@@ -278,7 +278,10 @@ async function review(id) {
       const data = await request("/" + id + "/evidence/" + claim.id);
       if (selected !== claim.id) return;
       evidence.append(el("h3", data.path));
-      if (data.hunk) evidence.append(el("pre", data.hunk.text, "patch"));
+      if (data.hunk?.omission)
+        evidence.append(el("p", "Hunk omitted · " + (omissionLabels[data.hunk.omission] ?? data.hunk.omission)),
+          el("p", "The surrounding hunks of this file are still readable.", "detail"));
+      else if (data.hunk) evidence.append(el("pre", data.hunk.text, "patch"));
       else evidence.append(el("p", data.omission ? "Omitted · " + (omissionLabels[data.omission] ?? data.omission)
         : "Metadata change · " + data.oldMode + " → " + data.newMode));
       evidence.append(attributionControl(run, claim, () => {

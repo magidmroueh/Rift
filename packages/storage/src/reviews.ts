@@ -68,11 +68,16 @@ type Claim = {
 type ClaimState = Omit<Claim, "fileIndex" | "hunkIndex"> & { identity: string | null };
 /** Added lines carry the evidence a session edit can be matched against; context and deletions cannot. */
 const addedLines = (hunk: File["hunks"][number] | null) =>
-  hunk ? hunk.text.split("\n").filter(line => line.startsWith("+") && !line.startsWith("+++")).map(line => line.slice(1)) : [];
+  hunk
+    ? hunk.text.split("\n")
+        .filter(line => line.startsWith("+") && !line.startsWith("+++"))
+        .map(line => line.slice(1))
+        .filter(line => line.trim().length > 0)
+    : [];
 type File = FrozenComparison["changes"]["files"][number];
 function describe(file: File, hunk: File["hunks"][number] | null) {
   return { path: (file.newPath ?? file.oldPath)?.display, oldMode: file.oldMode, newMode: file.newMode,
-    omission: file.omission, hunk };
+    omission: hunk?.omission ?? file.omission, hunk };
 }
 const pipeline = "offline-v1";
 const verbs: Record<string, string> = {
@@ -199,7 +204,7 @@ export function offlineReviews(db: Database, load: (id: string) => FrozenCompari
           const start = hunk.newCount ? hunk.newStart : hunk.oldStart;
           const count = hunk.newCount || hunk.oldCount;
           const range = count > 1 ? `lines ${start}–${start + count - 1}` : `line ${start}`;
-          observe(file, index, hunk, pos, `${label} · ${range}`);
+          observe(file, index, hunk, pos, `${label} · ${range}${hunk.omission ? " · content omitted" : ""}`);
         });
       });
       if (previous) {

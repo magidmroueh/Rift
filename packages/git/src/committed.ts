@@ -5,7 +5,7 @@ import {
   oidSchema,
 } from "@rift/contracts";
 
-import { readGit as read, sensitivePath, sensitiveText, utf8, pathInfo, patchHunks } from "./evidence";
+import { readGit as read, redactHunk, sensitivePath, utf8, pathInfo, patchHunks } from "./evidence";
 
 function parseChanges(buffer: Buffer, algorithm: GitOid["algorithm"]) {
   const files: ChangeSet["files"] = [];
@@ -72,12 +72,8 @@ function parseChanges(buffer: Buffer, algorithm: GitOid["algorithm"]) {
       file.omission = "binary";
       continue;
     }
-    if (patches.some(text => sensitiveText.test(text))) {
-      file.omission = "sensitive_text";
-      continue;
-    }
     for (const text of patches) {
-      file.hunks.push(...patchHunks(text));
+      for (const hunk of patchHunks(text)) file.hunks.push(redactHunk(hunk));
     }
     budget -= size;
   }

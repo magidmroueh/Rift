@@ -142,7 +142,8 @@ test("unborn checkout handles raw paths, executable files, symlinks, filtered te
     const values = new Map(result.files.map((file) => [file.newPath?.display, file]));
     expect(values.get("bin")?.omission).toBe("binary");
     expect(values.get(".env.local")?.omission).toBe("sensitive_path");
-    expect(values.get("keys")?.omission).toBe("sensitive_text");
+    expect(values.get("keys")?.omission).toBeNull();
+    expect(values.get("keys")?.hunks.map((hunk) => hunk.omission)).toEqual(["sensitive_text"]);
     expect(values.get("run")?.newMode).toBe("100755");
     expect(values.get("link")?.newMode).toBe("120000");
     expect(values.get("link")?.hunks[0]?.text).toContain("+run");
