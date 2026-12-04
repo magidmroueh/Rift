@@ -1,0 +1,226 @@
+#!/usr/bin/env bun
+/**
+ * Collects everything a reviewer needs for one change, with no daemon and no database:
+ * the hunks from git, and the prompts and agent reasoning from the local session transcripts.
+ *
+ *   bun collect.ts --kind worktree [--dir .]
+ *   bun collect.ts --kind staged
+ *   bun collect.ts --kind commit --rev HEAD
+ *   bun collect.ts --kind compare --base main --head HEAD
+ *
+ * Writes JSON to stdout. Nothing is written to the repository.
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+
+type Hunk = { id: string; header: string; text: string; omitted: "credential" | null };
+type FileChange = { path: string; status: string; hunks: Hunk[]; omitted: string | null };
+type Step = { at: string; reasoning: string | null; files: string[] };
+type Turn = { at: string; session: string; branch: string | null; prompt: string | null; steps: Step[] };
+
+const args = new Map<string, string>();
+for (let i = 2; i < process.argv.length; i += 2) {
+  args.set(process.argv[i]!.replace(/^--/, ""), process.argv[i + 1] ?? "");
+}
+const dir = resolve(args.get("dir") ?? ".");
+const kind = args.get("kind") ?? "worktree";
+const warnings: string[] = [];
+
+function git(...parameters: string[]) {
+  const proc = Bun.spawnSync(["git", "--no-pager", ...parameters], { cwd: dir });
+  if (proc.exitCode !== 0) throw new Error(`git ${parameters[0]} failed: ${proc.stderr.toString().trim()}`);
+  return proc.stdout.toString();
+}
+
+/** A hunk is withheld only when it carries a credential value, never for naming one. */
+const strongSecret =
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}|\bsk-[A-Za-z0-9_-]{16,}|\bAKIA[A-Z0-9]{12,}|\bhttps?:\/\/[^\s/:@]+:[^\s/:@]+@/;
+const assignment = /(?:^|[^\w$])([\w$.-]{1,64})["'`]?\s*[:=]+\s*(\S.*)$/;
+const credentialName = /pass(?:word|wd|phrase)|secret|credential|authoriz|[\w$.-]key\b|token/i;
+const placeholder = /^(?:x+|\*+|<.*>|\$\{.*\}|changeme|your[_-].*|example|none|null|undefined|true|false)$/i;
+const identifierPath = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
+
+function carriesCredential(text: string) {
+  if (strongSecret.test(text)) return true;
+  for (const line of text.split("\n")) {
+    const match = assignment.exec(line);
+    if (!match || !credentialName.test(match[1]!)) continue;
+    const raw = match[2]!.trim().replace(/[;,]+$/, "").trim();
+    const quoted = /^(['"`])(.*?)\1/.exec(raw);
+    const value = quoted ? quoted[2]! : raw;
+    if (!value || /\s/.test(value)) continue;
+    const literal = quoted || (/^[A-Za-z0-9._+/=~-]+$/.test(value) && !identifierPath.test(value));
+    const secretish = !placeholder.test(value) && ((/\d/.test(value) && value.length >= 6) || value.length >= 12);
+    if (literal && secretish) return true;
+  }
+  return false;
+}
+
+const sensitivePath =
+  /(?:^|\/)(?:\.env(?:\.|$)|\.npmrc$|\.netrc$|\.git-credentials$|id_(?:rsa|ed25519)(?:$|\.)|[^/]*\.(?:key|pem|p12|pfx)$)/i;
+
+function diffArguments() {
+  switch (kind) {
+    case "staged": return ["diff", "--cached"];
+    case "worktree": return ["diff"];
+    case "commit": return ["diff", `${args.get("rev") ?? "HEAD"}^!`];
+    case "compare": return ["diff", `${args.get("base") ?? "main"}...${args.get("head") ?? "HEAD"}`];
+    default: throw new Error(`unknown --kind ${kind}`);
+  }
+}
+
+function collectChange(): FileChange[] {
+  const raw = git(...diffArguments(), "--unified=3", "--no-color", "--no-ext-diff", "--find-renames");
+  const files: FileChange[] = [];
+  let current: FileChange | null = null;
+  let hunk: Hunk | null = null;
+  let counter = 0;
+  for (const line of raw.split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      // Match the " b/" separator, not the first "b/" that happens to sit inside a path like "web/".
+      const path = / b\/(.+)$/.exec(line)?.[1] ?? line.slice(11);
+      current = { path, status: "modified", hunks: [], omitted: sensitivePath.test(path) ? "sensitive path" : null };
+      files.push(current);
+      hunk = null;
+      continue;
+    }
+    if (!current) continue;
+    if (line.startsWith("new file")) current.status = "added";
+    else if (line.startsWith("deleted file")) current.status = "deleted";
+    else if (line.startsWith("rename ")) current.status = "renamed";
+    else if (line.startsWith("Binary files")) current.omitted = "binary";
+    if (line.startsWith("@@")) {
+      hunk = { id: `h${++counter}`, header: line, text: `${line}\n`, omitted: null };
+      current.hunks.push(hunk);
+      continue;
+    }
+    if (hunk && /^[ +-]/.test(line)) hunk.text += `${line}\n`;
+  }
+  for (const file of files) {
+    if (file.omitted) {
+      file.hunks = [];
+      continue;
+    }
+    for (const entry of file.hunks) {
+      if (carriesCredential(entry.text)) {
+        entry.omitted = "credential";
+        entry.text = entry.header;
+      }
+    }
+  }
+  return files.filter((file) => file.hunks.length > 0 || file.omitted);
+}
+
+const textOf = (content: unknown): string => {
+  if (typeof content === "string") return content.trim();
+  if (!Array.isArray(content)) return "";
+  return (content as { type?: unknown; text?: unknown }[])
+    .filter((part) => part?.type === "text" && typeof part.text === "string")
+    .map((part) => (part.text as string))
+    .join("\n")
+    .trim();
+};
+
+function transcripts() {
+  const root = join(homedir(), ".claude", "projects");
+  const slug = dir.replace(/[^A-Za-z0-9]/g, "-");
+  const candidates: string[] = [];
+  try {
+    for (const entry of readdirSync(root)) {
+      if (entry !== slug && !slug.startsWith(`${entry}-`)) continue;
+      for (const file of readdirSync(join(root, entry))) {
+        if (file.endsWith(".jsonl")) candidates.push(join(root, entry, file));
+      }
+    }
+  } catch {
+    warnings.push("No Claude Code transcripts directory was found, so no prompts or reasoning are available.");
+  }
+  if (!candidates.length) warnings.push(`No transcript matched this checkout (${dir}).`);
+  return candidates;
+}
+
+/** One turn per prompt, with each edit keeping the reason the agent gave at that moment. */
+function collectTurns(paths: string[], changed: Set<string>): Turn[] {
+  const turns: Turn[] = [];
+  for (const path of paths) {
+    let current: Turn | null = null;
+    let pending: string | null = null;
+    let text: string;
+    try {
+      text = readFileSync(path, "utf8");
+    } catch {
+      warnings.push(`${path} could not be read.`);
+      continue;
+    }
+    for (const line of text.split("\n")) {
+      if (!line.trim()) continue;
+      let entry: Record<string, any>;
+      try {
+        entry = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (entry.isSidechain) continue; // subagent work, not a decision about this change
+      const at = typeof entry.timestamp === "string" ? entry.timestamp : "";
+      const content = entry.message?.content;
+      const parts = Array.isArray(content) ? (content as { type?: unknown }[]) : [];
+      if (entry.type === "user" && !parts.some((part) => part?.type === "tool_result")) {
+        const prompt = textOf(content);
+        if (prompt.startsWith("<") || !prompt) continue; // system-injected context, not a request
+        current = { at, session: String(entry.sessionId ?? ""), branch: entry.gitBranch ?? null, prompt, steps: [] };
+        pending = null;
+        turns.push(current);
+        continue;
+      }
+      if (entry.type !== "assistant" || !current) continue;
+      const said = textOf(content);
+      if (said) pending = said;
+      const touched: string[] = [];
+      const add = (file: string) => {
+        if (!touched.includes(file)) touched.push(file);
+      };
+      for (const part of parts as { type?: unknown; name?: unknown; input?: unknown }[]) {
+        if (part?.type !== "tool_use") continue;
+        const input = (part.input ?? {}) as { file_path?: unknown; command?: unknown };
+        if (part.name === "Edit" || part.name === "Write" || part.name === "MultiEdit") {
+          if (typeof input.file_path !== "string") continue;
+          add(input.file_path.startsWith(dir) ? input.file_path.slice(dir.length).replace(/^\//, "") : input.file_path);
+          continue;
+        }
+        // Agents routinely edit through the shell, with sed, a heredoc or a patch script. Those
+        // writes are invisible unless the command itself is read, so take any changed path it names.
+        if (part.name === "Bash" && typeof input.command === "string") {
+          for (const file of changed) if (input.command.includes(file)) add(file);
+        }
+      }
+      // The reason stands until the agent says something else, so consecutive edits keep it.
+      if (touched.length) current.steps.push({ at, reasoning: pending, files: touched });
+    }
+  }
+  // Keep only turns that touched something in this change; the rest are conversation.
+  const relevant = turns
+    .map((turn) => ({ ...turn, steps: turn.steps.filter((step) => step.files.some((file) => changed.has(file))) }))
+    .filter((turn) => turn.steps.length > 0);
+  relevant.sort((left, right) => left.at.localeCompare(right.at));
+  if (paths.length && !relevant.length) {
+    warnings.push("No session turn touched the files in this change, so nothing records why it happened.");
+  }
+  return relevant;
+}
+
+const change = collectChange();
+const changed = new Set(change.map((file) => file.path));
+const turns = collectTurns(transcripts(), changed);
+const covered = new Set(turns.flatMap((turn) => turn.steps.flatMap((step) => step.files)));
+const unexplainedFiles = [...changed].filter((file) => !covered.has(file));
+
+console.log(JSON.stringify({
+  kind,
+  directory: dir,
+  branch: git("rev-parse", "--abbrev-ref", "HEAD").trim(),
+  change,
+  turns,
+  unexplainedFiles,
+  warnings,
+}, null, 1));

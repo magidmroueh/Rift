@@ -1,0 +1,50 @@
+# rift-review
+
+Review a change as a record of decisions rather than a diff.
+
+A diff tells you what the characters became. When an agent writes most of the code, the part a person needs is what was decided, who decided it, and why. This skill reads the change from Git and the prompts and reasoning from the local Claude Code transcripts, and produces one entry per decision with the hunks underneath.
+
+## Install
+
+Copy `rift-review/` into `.claude/skills/` in your repository, or into `~/.claude/skills/` to have it everywhere. It needs `bun` and `git` on the PATH, and nothing else: no daemon, no database, no server, no API key.
+
+## Use
+
+Say "review this" in Claude Code. Or run the collector directly to see what it feeds the reviewer:
+
+```sh
+bun .claude/skills/rift-review/scripts/collect.ts --kind worktree --dir .
+bun .claude/skills/rift-review/scripts/collect.ts --kind staged
+bun .claude/skills/rift-review/scripts/collect.ts --kind commit --rev HEAD
+bun .claude/skills/rift-review/scripts/collect.ts --kind compare --base main --head HEAD
+```
+
+The record is written to `.rift/reviews/<branch>.md`. Add `.rift/` to `.gitignore`, or commit the record alongside the change to put the why in your history.
+
+## What the record contains
+
+Each decision carries:
+
+- **Who** decided it. A prompt asking for one thing does not cover three, so a change the agent chose on its own is marked as the agent's.
+- **Why**, quoted from the prompt or from the agent's own words at that step. A decision nothing explains is recorded as having no reason, which is often the most useful line in the record.
+- **Before and after**, as behaviour in plain words rather than as a diff.
+- **Whether the code matches the decision.** A decision whose implementation goes further than its reason is a defect no diff review and no score surfaces.
+- **The hunks** that implement it, behind a disclosure.
+
+## How it finds the reasons
+
+Claude Code writes a transcript per session under `~/.claude/projects/`. The collector matches the one for your checkout, walking up to the parent project so linked worktrees resolve. It groups entries into turns: one prompt, then each edit with the reason the agent gave at that moment.
+
+Shell edits count. Agents routinely patch files with `sed` or a heredoc rather than the Edit tool, so a `Bash` command naming a changed file is recorded as a step. Without that, most of a real session looks unexplained.
+
+Sidechain entries are skipped, so a reviewer subagent's own work is not mistaken for a decision about the code.
+
+## What it withholds
+
+A hunk carrying a credential value is replaced by its header. Naming a credential is not enough: `password: string` stays readable, while a literal assigned to a credential-named field, a private key block, a provider token or a URL with inline credentials is withheld. Files at sensitive paths such as `.env` are withheld whole.
+
+## Limits worth knowing
+
+Without a transcript the record still works, but every decision reads as having no recorded reason. That is the honest result, not a failure.
+
+Attribution is only as good as the transcript. An edit made outside the agent, by hand or by another tool, appears under no turn and is listed as unexplained.

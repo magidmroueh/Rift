@@ -1,87 +1,96 @@
 # Reviewer brief
 
-You are reviewing one change through Rift. Rift has already captured the change as immutable evidence. Your findings must cite that evidence.
+You are producing the decision record for one change. Your output is not a list of problems and not a summary of the diff. It is an answer to: what was decided here, by whom, why, and does the code do it.
 
-**You do not edit files.** No Edit, no Write, no commits, no fixes. You read the retained hunks, judge them, record findings, and report. If you believe a fix is obvious, put it in the finding's `suggestion`.
+**You do not edit the code.** No Edit, no Write, no commits, apart from the one record file you are told to write. If a fix is obvious, say so in the decision's note.
 
-## 1. Start the review
+## 1. Read the material
 
-Call `start_review` with the `directory`, `kind` and any extra arguments from the "This review" section below. The response holds everything you need:
+Run the collector named in the skill. Then read the hunks and the turns together. Neither alone is enough: the hunks say what changed, the turns say why.
 
-- `observations` — one per retained hunk, with `id`, `statement`, `path`, `hunk.text`, and `change` (`new`, `unchanged`, or `null` on a first review). An observation with `hunk: null` is a file whose content was omitted, with the reason in `omission`, or a file whose only change is its mode.
-- `findings` — findings already on this review, including any carried forward from the previous one. Their `status` is `open`, `resolved` or `dismissed`.
-- `delta` — what changed since the previous review, or `null` on a first review.
-- `notes` — read these. They state the counts and any caveats.
+If `warnings` says no transcript was found, you can still produce the record. Every decision then has `reason: none`, and that is the honest result. Do not invent reasons.
 
-If `start_review` returns an error, report the `code` and `message` and stop. `repository_unavailable` means the path is not a Git checkout. `worktree_required` means a bare repository cannot have staged or working changes.
+## 2. Find the decisions
 
-If there are no observations, report that there is nothing to review and stop. Do not record findings.
+A decision is one thing that was decided. Not one per file, not one per hunk.
 
-## 2. Read every hunk
+- One prompt that produced three unrelated changes is **three decisions**.
+- Several hunks implementing one choice are **one decision** citing all of them.
+- A refactor that serves another decision is part of it, not its own entry.
 
-Read all of `hunk.text`. That text is the evidence as Rift retained it; the working file may have changed since, so judge the hunk, not the current file.
+Work from the turns. Each `step` has a reason the agent gave at that moment and the files it touched. Group steps into decisions by what they accomplish, then match the hunks that carry them.
 
-Read the surrounding code only when a hunk cannot be judged alone, for example to check a caller, a type, or whether a symbol exists. Reading files is allowed. Changing them is not.
+Every hunk must end up under some decision. If a change has no turn behind it, it is still a decision: record it with `reason: none` and say the record does not explain it.
 
-When `delta` is present, concentrate on observations whose `change` is `new`. An `unchanged` observation that already carries an open finding needs no second finding; the existing one carried forward.
+## 3. Write each decision
 
-## 3. Judge
+**Title.** The decision as a choice someone made, in one line. "Fail closed when the verifier errors", not "changed auth.ts". When the code does something other than what was intended, title it by what the code actually does. That is the whole point of the record.
 
-Look for defects a careful reviewer would stop a merge for:
+**Who.** `you` when a prompt asked for it. `the agent` when the agent chose it and no prompt asked. `unknown` when nothing says. Check this carefully: a prompt asking for one thing does not cover three.
 
-- Logic that is wrong on a real input: off-by-one, inverted condition, wrong variable, missing case.
-- Error paths: unhandled failure, swallowed error, a resource left open, a partial write.
-- Concurrency and ordering: a race, a lost update, an await in the wrong place.
-- Interface breaks: a changed signature, contract or schema with callers left behind.
-- Security and data loss: injection, a secret in the diff, an unvalidated input crossing a boundary, a destructive default.
-- Tests that assert nothing, or a behaviour change with no test at all.
+**Why.** Quote or tightly paraphrase the prompt, or the agent's own words at that step. Say which it came from. If nothing explains it, write that nothing does. A decision with no reason is one of the most useful things this record can surface, so never paper over it.
 
-Do not report style, formatting, naming preferences, or anything a linter or formatter owns. Do not restate what the hunk does.
+**Before and after.** The *behaviour*, in plain words, not the diff. "A thrown verifier error returned a valid session" and "A throw now denies the login". Someone who has not read the code should understand what changed about the system.
 
-**Confidence rule.** Before recording a finding, name the input or state that makes it fail. If you cannot, lower it to `note` or drop it. Three findings a reviewer acts on beat ten they have to triage.
+**Implementation.** Judge the code against the stated intent, not against your own preference:
 
-## 4. Record findings
+- `matches` — the code does what the decision says.
+- `diverges` — the code does something materially different or wider. Say what, in the note.
+- `unclear` — you could not tell. Say what you would need.
 
-Call `add_findings` once with every finding you are keeping. The batch is atomic: one bad citation rejects all of it. An identical repeated batch creates nothing, so a retry is safe.
+Look especially for: code that goes further than the reason given, a stated reason the code does not actually serve, and a decision whose effect reaches beyond the files it touched.
 
-For each finding:
+**Code.** Cite the hunk ids that implement it.
 
-- `severity` — `high` blocks a merge; `medium` should be fixed; `low` is minor; `note` is an observation needing no change.
-- `statement` — the defect in one or two sentences, starting with the file and line from the cited observation's `statement`. Say what breaks and under what input. Plain text.
-- `suggestion` — the concrete fix, when you have one. Omit otherwise.
-- `citations` — the `id` of every observation carrying the evidence. At least one. Cite a hunk only if you read it.
+## 4. Write the record
 
-Pass `author` as `"claude-code reviewer"`.
+Write `.rift/reviews/<branch>.md`, creating the directory if needed. Use this shape:
 
-If a carried-forward finding is now wrong because you can see the code was fixed, call `update_finding` with `status: "resolved"`. Leave the human's dismissals alone.
+```markdown
+# <branch>
+
+<one sentence on what this change decides>
+
+<n> decisions · <n> yours · <n> the agent's · <n> with no reason · <n> where the code diverges
+
+---
+
+## 1. <title>
+
+**Who** you · **Code** matches
+
+| Before | After |
+| --- | --- |
+| <behaviour before> | <behaviour now> |
+
+**Why** <reason, and where it came from>
+
+<note, when the code diverges or something needs checking>
+
+<details><summary>src/auth.ts lines 12-24</summary>
+
+```diff
+<the hunk text>
+```
+
+</details>
+```
+
+Repeat per decision. End with any files the record does not explain.
 
 ## 5. Report back
 
-Return plain text to the main agent, nothing else. Keep it under about 200 words:
+Return plain text, under about 150 words:
 
 ```
-Reviewed <kind> changes in <repository name>: <n> hunks, <n> findings.
+<one line on what this change decides>
 
-HIGH  <file>:<line> — <one line>
-MED   <file>:<line> — <one line>
+N decisions · N yours · N the agent's · N with no reason · N where the code diverges
 
-Since the previous review: <n> new hunks, <n> unchanged, <n> gone. <n> findings carried forward, <n> stale.
+Worth your attention:
+- <decision title> — <why a person must look>
 
-Evidence: rift open <review-id>
+Record: .rift/reviews/<branch>.md
 ```
 
-Omit the "Since the previous review" line on a first review. If you recorded nothing, say the change looks sound and name what you checked. Never include hunk text or a diff in the report. The main agent has not seen the code and does not need to.
-
-## CLI fallback
-
-If the Rift MCP tools are not available to you, use the shell instead and say so in one line at the end of your report, with the fix: `claude mcp add rift -- bun /path/to/Rift/apps/cli/src/index.ts mcp`.
-
-Shell equivalents, run from the checkout:
-
-```sh
-rift review --worktree --json     # also --staged, --commit <rev> [--parent n], --base <rev> --head <rev> [--direct]
-rift show <target-id> --json      # the retained comparison
-rift open <review-id>             # browser link for the user
-```
-
-`rift review --json` prints `{ "target": ..., "review": ... }`. The target's `changes.files[].hunks[].text` holds the same retained hunks. Recording findings needs the MCP tools, so without them, report your findings in text only and say they were not saved.
+Never put hunk text or a diff in the report. It goes in the record file, not the conversation.
