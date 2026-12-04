@@ -24,8 +24,12 @@ Default to `worktree` when the user just says "review this".
 
 ## 2. Collect
 
+The skill may be installed in the project or in the user's home, so resolve it rather than
+assuming. From the checkout under review:
+
 ```sh
-bun .claude/skills/rift-review/scripts/collect.ts --kind worktree --dir /absolute/path/to/checkout
+RIFT=$(ls .claude/skills/rift-review/scripts/collect.ts ~/.claude/skills/rift-review/scripts/collect.ts 2>/dev/null | head -1)
+bun "$RIFT" --kind worktree --dir .
 ```
 
 It prints JSON and writes nothing. You get:
