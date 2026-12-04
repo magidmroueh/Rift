@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { eq } from "drizzle-orm";
 import { canonicalBytes, changeSetSchema, type ChangeSet, type RepositoryProbe, type Registration } from "@rift/contracts";
-import { findingsMigration, offlineReviews, reviewsMigration } from "./reviews";
+import { deltaMigration, findingsMigration, offlineReviews, reviewsMigration } from "./reviews";
 import { artifacts, repositories, worktrees } from "./schema";
 
 function privateDir(path: string) {
@@ -76,6 +76,7 @@ const migrations = [
   ) STRICT;`,
   reviewsMigration,
   findingsMigration,
+  deltaMigration,
 ];
 
 function migrate(db: Database, path: string, directory: string) {

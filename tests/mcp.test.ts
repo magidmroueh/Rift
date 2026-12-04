@@ -118,6 +118,19 @@ test("the MCP server starts, reads and lists reviews of a checkout, names captur
     expect(commit.data.target.mode).toBe("root");
     expect(commit.data.observations[0].hunk.text).toContain("+base");
     expect((await call("list_reviews", { directory: root })).data.reviews.map((row: Payload) => row.mode)).toEqual(["root", "worktree"]);
+    expect(commit.data.delta).toBeNull();
+    expect(commit.data.notes).toContain("First review of this kind for the repository, so there is no delta.");
+
+    writeFileSync(join(root, "a"), "working again\n");
+    writeFileSync(join(root, "b"), "new file\n");
+    git("add", "b");
+    const second = await call("start_review", { directory: root, kind: "worktree" });
+    expect(second.data.review.id).not.toBe(started.data.review.id);
+    expect(second.data.delta).toMatchObject({ previousRunId: started.data.review.id, unchanged: 0, new: 2, carried: 0 });
+    expect(second.data.delta.gone).toEqual([{ id: citation, statement: "Modified a · line 1" }]);
+    expect(second.data.delta.stale.map((finding: Payload) => finding.id)).toEqual([recorded.data.findings[0].id]);
+    expect(second.data.observations.map((item: Payload) => item.change)).toEqual(["new", "new"]);
+    expect(second.data.notes.some((note: string) => note.startsWith(`Compared with review ${started.data.review.id}: 0 unchanged, 2 new and 1 gone`))).toBe(true);
   } finally {
     await client.close();
     await fixture.close();

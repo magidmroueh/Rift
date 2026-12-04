@@ -90,6 +90,7 @@ function findingRow(run, finding, show) {
   const meta = el("small");
   const state = el("span", finding.status);
   meta.append(finding.author + " · ", state);
+  if (finding.carriedFrom) meta.append(" · carried from the previous review");
   row.append(meta);
   const actions = el("div", undefined, "finding-actions");
   const cited = finding.citations.map(id => run.claims.find(claim => claim.id === id)).filter(Boolean);
@@ -113,6 +114,41 @@ function findingRow(run, finding, show) {
   actions.append(transitions);
   row.append(actions);
   return row;
+}
+
+function deltaPanel(run) {
+  const panel = el("section", undefined, "panel delta");
+  panel.setAttribute("aria-label", "Since the previous review");
+  panel.append(el("h2", "Since the previous review"));
+  if (!run.delta) {
+    panel.append(el("p", "First review of this kind for the repository.", "detail"));
+    return panel;
+  }
+  const { unchanged, gone, carried, stale } = run.delta;
+  const summary = el("p");
+  summary.append(`${unchanged} unchanged · ${run.delta.new} new · ${gone.length} gone · ${carried} finding(s) carried forward · ${stale.length} stale · `,
+    link("previous review", reviewUrl(run.delta.previousRunId)),
+    el("small", new Date(run.delta.previousCreatedAt).toLocaleString()));
+  panel.append(summary);
+  if (gone.length) {
+    panel.append(el("h3", "No longer present"));
+    const list = el("ul", undefined, "gone");
+    for (const item of gone) list.append(el("li", item.statement));
+    panel.append(list);
+  }
+  if (stale.length) {
+    panel.append(el("h3", "Stale findings on the previous review"));
+    const list = el("ul", undefined, "findings");
+    for (const finding of stale) {
+      const row = el("li", undefined, "finding stale");
+      const head = el("div", undefined, "finding-head");
+      head.append(el("span", severities[finding.severity] ?? finding.severity, "severity " + finding.severity), el("strong", finding.statement));
+      row.append(head, el("small", finding.author + " · cited evidence changed or disappeared"));
+      list.append(row);
+    }
+    panel.append(list);
+  }
+  return panel;
 }
 
 function findingsPanel(run, show) {
@@ -228,12 +264,13 @@ async function review(id) {
   for (const claim of run.claims) {
     const row = el("li");
     const button = action(claim.statement, () => show(claim));
+    if (claim.change) button.append(el("span", claim.change, "badge " + claim.change));
     buttons.set(claim.id, button);
     row.append(button); list.append(row);
   }
   claims.append(run.claims.length ? list : el("p", "This comparison contains no changes."));
   const left = el("div");
-  left.append(findingsPanel(run, show),claims,evidence);
+  left.append(deltaPanel(run),findingsPanel(run, show),claims,evidence);
   layout.append(left,notes.panel);
   root.append(layout);
 }
