@@ -1,0 +1,111 @@
+import { expect, test } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { daemonFixture } from "./daemon-fixture";
+
+function fixtureGit(cwd: string) {
+  return (...args: string[]) =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=Rift", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args],
+      { cwd, env: { PATH: "/usr/bin:/bin", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }, stdio: ["ignore", "pipe", "pipe"] },
+    ).toString().trim();
+}
+
+test("reviews a frozen staged target in the browser, keeps a stale draft visible, and reopens after restart", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const root = mkdtempSync(join(tmpdir(), "rift-review-e2e-"));
+  const fixture = await daemonFixture();
+  const git = fixtureGit(root);
+  const context = await browser.newContext();
+  try {
+    git("init", "-qb", "main");
+    writeFileSync(join(root, "a"), "base\n");
+    git("add", "a");
+    git("commit", "-qm", "base");
+    git("checkout", "-qb", "side");
+    writeFileSync(join(root, "side"), "side\n");
+    git("add", "side");
+    git("commit", "-qm", "side");
+    git("checkout", "-q", "main");
+    writeFileSync(join(root, "main"), "main\n");
+    git("add", "main");
+    git("commit", "-qm", "main");
+    git("merge", "--no-ff", "--no-edit", "-q", "side");
+    const linked = join(root, "linked");
+    git("worktree", "add", "-qb", "feature", linked);
+    const branch = fixtureGit(linked);
+    writeFileSync(join(linked, "a"), "index\n");
+    branch("add", "a");
+    writeFileSync(join(linked, "a"), "working\n");
+    const indexPath = branch("rev-parse", "--path-format=absolute", "--git-path", "index");
+    const source = () => [branch("show-ref"), readFileSync(indexPath).toString("hex"), readFileSync(join(linked, "a"), "utf8")];
+    const before = source();
+
+    const staged = JSON.parse(await fixture.cli("freeze", "--directory", linked, "--staged", "--json"));
+    const merge = JSON.parse(await fixture.cli("freeze", "--directory", root, "--commit", "HEAD", "--parent", "2", "--json"));
+    expect(merge.changes.files.map((file: { newPath: { display: string } }) => file.newPath.display)).toEqual(["main"]);
+
+    const page = await context.newPage();
+    const url = new URL(await fixture.cli("open", "--print-url"));
+    await page.goto(url.href);
+    await expect(page.getByRole("heading", { name: "Frozen comparisons" })).toBeVisible();
+    await expect(page.getByText("Commit · " + root.split("/").pop())).toBeVisible();
+    const row = page.locator(".targets li", { hasText: staged.id });
+    await expect(row.getByText("Staged changes", { exact: false })).toBeVisible();
+    await row.getByRole("button", { name: "Start review" }).click();
+    await expect(page).toHaveURL(/\?review=/);
+    const reviewId = new URL(page.url()).searchParams.get("review")!;
+    await expect(page.getByRole("heading", { name: "Offline review" })).toBeVisible();
+    const claim = page.getByRole("button", { name: "Modified a · line 1" });
+    await claim.click();
+    const evidence = page.getByRole("region", { name: "Retained evidence" });
+    await expect(evidence.getByRole("heading", { name: "a", level: 3 })).toBeVisible();
+    await expect(evidence.locator("pre")).toContainText("+index");
+    await expect(evidence.locator("pre")).not.toContainText("+working");
+    await evidence.getByRole("button", { name: "Cite in draft" }).click();
+    await expect(page.getByText("Cited evidence · Modified a · line 1")).toBeVisible();
+    await page.getByLabel("Review notes").fill("The staged change looks right.");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await expect(page.getByText("Saved locally · revision 1")).toBeVisible();
+
+    const other = await context.newPage();
+    await other.goto(`${url.origin}/?review=${reviewId}`);
+    await expect(other.getByLabel("Review notes")).toHaveValue("The staged change looks right.");
+    await other.getByLabel("Review notes").fill("Second editor rewrote the notes.");
+    await other.getByRole("button", { name: "Save draft" }).click();
+    await expect(other.getByText("Saved locally · revision 2")).toBeVisible();
+    await other.close();
+
+    await page.getByLabel("Review notes").fill("First editor added a stale follow-up.");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await expect(page.getByText("Another editor saved a newer revision", { exact: false })).toBeVisible();
+    await expect(page.getByLabel("Review notes")).toHaveValue("First editor added a stale follow-up.");
+    await expect(page.locator(".conflict pre")).toHaveText("Second editor rewrote the notes.");
+    await page.getByRole("button", { name: "Use saved draft" }).click();
+    await expect(page.getByLabel("Review notes")).toHaveValue("Second editor rewrote the notes.");
+    expect(source()).toEqual(before);
+
+    branch("commit", "-qam", "advance HEAD");
+    await fixture.cli("daemon", "stop");
+    const reopened = new URL(await fixture.cli("open", reviewId, "--print-url"));
+    expect(reopened.searchParams.get("review")).toBe(reviewId);
+    await page.goto(`${reopened.origin}/?review=${reviewId}`);
+    await expect(page.getByText("to connect this browser", { exact: false })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Offline review" })).toHaveCount(0);
+    await page.goto(reopened.href);
+    await expect(page).toHaveURL(`${reopened.origin}/?review=${reviewId}`);
+    await expect(page.getByRole("heading", { name: "Offline review" })).toBeVisible();
+    await expect(page.getByLabel("Review notes")).toHaveValue("Second editor rewrote the notes.");
+    await expect(page.getByText("Cited evidence · Modified a · line 1")).toBeVisible();
+    await page.getByRole("button", { name: "Modified a · line 1" }).click();
+    await expect(evidence.locator("pre")).toContainText("+index");
+    await expect(page.getByRole("link", { name: "All frozen comparisons" })).toBeVisible();
+  } finally {
+    await context.close();
+    await fixture.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

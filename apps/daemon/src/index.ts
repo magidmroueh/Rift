@@ -1,3 +1,4 @@
+import { reviewApi } from "./reviews";
 import { comparisonApi } from "./comparisons";
 import { Database } from "bun:sqlite";
 import {
@@ -69,6 +70,7 @@ export function createDaemonApp(
   getOrigin: () => string,
   stop?: () => void,
   storage?: ReturnType<typeof openStorage>,
+  wakeReviews: () => void = () => {},
 ) {
   const bearer = Buffer.from(`Bearer ${cliToken}`);
   const bootstraps = new Map<string, number>();
@@ -172,6 +174,12 @@ export function createDaemonApp(
   });
 
   if (storage) {
+    app.route("/api/v1/reviews", reviewApi(storage.reviews, c => {
+      if (cliAuthorized(c.req.header("authorization"))) return;
+      const session = getCookie(c, "rift_session");
+      if (!session || (sessions.get(session) ?? 0) <= Date.now()) return c.json({ code: "unauthorized" }, 401);
+      if (c.req.method !== "GET" && c.req.header("origin") !== getOrigin()) return c.json({ code: "origin_rejected" }, 403);
+    }, wakeReviews));
     app.route("/api/v1/targets", comparisonApi(storage, cliAuthorized));
     app.post("/api/v1/repos", bodyLimit({ maxSize: 32 * 1024 }), async (c) => {
       if (!cliAuthorized(c.req.header("authorization"))) {
@@ -192,6 +200,8 @@ export function createDaemonApp(
   app.get("/", () => new Response(Bun.file(join(assets, "index.html"))));
   app.get("/session.js", () => new Response(Bun.file(join(assets, "session.js"))));
 
+  app.get("/review.js", () => new Response(Bun.file(join(assets, "review.js"))));
+  app.get("/review.css", () => new Response(Bun.file(join(assets, "review.css"))));
   return app;
 }
 
@@ -208,7 +218,16 @@ export function startDaemon() {
   const cliToken = randomToken();
   let origin = "";
   const storage = openStorage(dataDirectory);
-  const app = createDaemonApp(identity, cliToken, () => origin, () => { void shutdown(); }, storage);
+  let work: ReturnType<typeof setTimeout> | undefined;
+  const wakeReviews = () => {
+    if (work) return;
+    work = setTimeout(() => {
+      work = undefined;
+      if (storage.reviews.processNext()) wakeReviews();
+    }, 0);
+  };
+  wakeReviews();
+  const app = createDaemonApp(identity, cliToken, () => origin, () => { void shutdown(); }, storage, wakeReviews);
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -226,6 +245,7 @@ export function startDaemon() {
   const shutdown = async () => {
     if (stopping) return;
     stopping = true;
+    clearTimeout(work);
     await server.stop(true);
     rmSync(join(dataDirectory, "daemon.json"), { force: true });
     rmSync(join(dataDirectory, discovery.credentialRef), { force: true });

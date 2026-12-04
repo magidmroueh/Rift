@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { join, resolve } from "node:path";
 import { daemonIsReady, registerRepo } from "@rift/client";
-import { bootstrapSchema, discoverySchema, tokenSchema } from "@rift/contracts";
+import { bootstrapSchema, discoverySchema, tokenSchema, targetIdSchema } from "@rift/contracts";
 import { daemonEntrypoint, dataDirectory } from "@rift/daemon";
 import { comparisonCommands } from "./comparisons";
 import { Command, CommanderError } from "commander";
@@ -125,9 +125,10 @@ daemon.command("stop").action(async () => {
 });
 
 program
-  .command("open")
+  .command("open [review-id]")
   .option("--print-url", "Print a short-lived sign-in URL")
-  .action(async (options) => {
+  .action(async (reviewId: string | undefined, options) => {
+    if (reviewId && !targetIdSchema.safeParse(reviewId).success) throw new Error("Use a valid review ID.");
     const { daemon, token } = await ensureDaemon();
     const origin = `http://127.0.0.1:${daemon.port}`;
     const response = await fetch(`${origin}/api/v1/daemon/bootstrap`, {
@@ -139,7 +140,7 @@ program
     if (!response.ok)
       throw new Error("Rift could not create a browser sign-in link.");
     const bootstrap = bootstrapSchema.parse(await response.json());
-    const url = `${origin}/#bootstrap=${bootstrap.token}`;
+    const url = `${origin}/${reviewId ? "?review=" + reviewId : ""}#bootstrap=${bootstrap.token}`;
     if (options.printUrl) {
       console.log(url);
       return;

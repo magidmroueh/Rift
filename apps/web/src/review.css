@@ -1,0 +1,34 @@
+:root { color-scheme: light dark; font: 16px/1.55 system-ui,sans-serif; color: #1b2b2a; background: #f4f6f3; --surface: #fff; --border: #bfcac4; --muted: #50645a; --accent: #116547; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { background: #16372e; color: #f2fff7; padding: .9rem max(5vw, calc((100vw - 74rem)/2)); display:flex; align-items:center; gap:1.25rem; }
+header a { font-size: 1.45rem; font-weight: 750; color: inherit; text-decoration:none; }
+main { width:min(90vw,74rem); margin:2.25rem auto 4rem; }
+h1,h2,h3,p { overflow-wrap:anywhere; }
+h1 { font-size:clamp(2rem,4vw,3rem); line-height:1.15; margin:0; }
+h2 { font-size:1.25rem; margin:0 0 .8rem; }
+h3 { font:600 1rem/1.5 ui-monospace,monospace; }
+#connection,.detail,small { color:var(--muted); }
+#connection { margin:.4rem 0 1.6rem; }
+a { color:var(--accent); }
+button,textarea { font:inherit; color:inherit; }
+button { background:var(--surface); border:1px solid var(--border); border-radius:.35rem; padding:.45rem .85rem; cursor:pointer; }
+button:hover { border-color:var(--accent); }
+button:disabled { opacity:.65; }
+:focus-visible { outline:3px solid #278a67; outline-offset:3px; }
+.targets,.claims { list-style:none; padding:0; margin:0 0 1rem; }
+.targets li,.panel { background:var(--surface); border:1px solid var(--border); padding:1.15rem; }
+.targets li { display:flex; justify-content:space-between; gap:1rem; align-items:center; }
+.targets li+li { border-top:0; }
+small { display:block; overflow-wrap:anywhere; }
+.layout { display:grid; grid-template-columns:minmax(0,3fr) minmax(16rem,2fr); gap:1rem; align-items:start; margin-top:1.25rem; }
+.panel { border-radius:.4rem; margin-bottom:1rem; min-width:0; }
+.claims li+li { margin-top:.4rem; }
+.claims button { text-align:left; overflow-wrap:anywhere; width:100%; }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; font: .9rem/1.65 ui-monospace,monospace; }
+.patch { background:#102923; color:#ddf8e9; padding:1rem; border-radius:.3rem; }
+textarea { width:100%; display:block; margin:.4rem 0; padding:.7rem; resize:vertical; border:1px solid var(--border); border-radius:.3rem; }
+.conflict { border-left:3px solid #b98735; padding-left:1rem; }
+.conflict button { margin:.3rem .3rem 0 0; }
+@media(max-width:720px) { .layout { grid-template-columns:1fr; } .targets li { flex-wrap:wrap; } }
+@media(prefers-color-scheme:dark) { :root { color:#edf4ee; background:#14211d; --surface:#1c2b25; --muted:#b0c5ba; --border:#52675b; --accent:#85d8af; } }
