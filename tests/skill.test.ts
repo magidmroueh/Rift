@@ -4,7 +4,9 @@ import { join } from "node:path";
 
 const dir = "skills/rift-review";
 const skill = readFileSync(join(dir, "SKILL.md"), "utf8");
-const brief = readFileSync(join(dir, "references/reviewer.md"), "utf8");
+// The brief now lives in the agent the plugin ships, so it is one file, not two.
+const agentPath = "agents/rift-reviewer.md";
+const brief = readFileSync(agentPath, "utf8");
 const script = readFileSync(join(dir, "scripts/collect.ts"), "utf8");
 
 test("the skill declares the frontmatter Claude Code loads it by", () => {
@@ -19,9 +21,32 @@ test("the skill declares the frontmatter Claude Code loads it by", () => {
   for (const trigger of ["review", "decision", "staged", "commit"]) {
     expect(fields.get("description")).toContain(trigger);
   }
-  expect(existsSync(join(dir, "references/reviewer.md"))).toBe(true);
+  expect(existsSync(agentPath)).toBe(true);
   expect(existsSync(join(dir, "scripts/collect.ts"))).toBe(true);
   expect(existsSync(join(dir, "README.md"))).toBe(true);
+});
+
+test("the plugin ships the reviewer as a named agent", () => {
+  // Without one the work shows up in the UI as a general-purpose subagent, which tells the
+  // user nothing about what is running. Naming it also lets the tool list enforce what the
+  // brief can only ask for.
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(brief);
+  expect(front).not.toBeNull();
+  const fields = new Map(front![1]!.split("\n").map((line) => {
+    const at = line.indexOf(":");
+    return [line.slice(0, at).trim(), line.slice(at + 1).trim()] as const;
+  }));
+  expect(fields.get("name")).toBe("rift-reviewer");
+  expect(fields.get("description")).toContain("decision");
+  // Edit is withheld on purpose: a reviewer that can rewrite the code under review is not a
+  // reviewer. Write stays, because the record file is the deliverable.
+  const tools = (fields.get("tools") ?? "").split(",").map((t) => t.trim());
+  expect(tools).toContain("Read");
+  expect(tools).toContain("Bash");
+  expect(tools).toContain("Write");
+  expect(tools).not.toContain("Edit");
+  // The skill must dispatch to it by name rather than pasting a brief it no longer holds.
+  expect(skill).toContain("rift-reviewer");
 });
 
 test("the skill and its brief agree with what the collector actually emits", () => {
@@ -54,6 +79,24 @@ test("the documented command resolves the script wherever the skill is installed
   // No instruction may hardcode one install location as the script to run.
   expect(skill + readme).not.toMatch(/(?:bun|node) \.claude\/skills/);
   expect(skill + readme).not.toMatch(/(?:bun|node) skills\//);
+});
+
+test("both READMEs give the standard install, plus one an agent can run", () => {
+  // The convention across the 49 plugins in the official marketplace is a bare slash command
+  // and nothing else: no scope flag, no -y, and no "restart Claude Code", which exactly one
+  // of them mentions. Keep to that. The shell form is the one addition, because a slash
+  // command is typed by a person and an agent sent to this repository cannot run one.
+  const root = readFileSync("README.md", "utf8");
+  const skillReadme = readFileSync(join(dir, "README.md"), "utf8");
+  for (const text of [root, skillReadme]) {
+    expect(text).toContain("/plugin marketplace add magidmroueh/Rift");
+    expect(text).toContain("/plugin install rift-review@rift");
+    expect(text).toContain("claude plugin marketplace add magidmroueh/Rift");
+    expect(text).toContain("claude plugin install rift-review@rift");
+    // Defaults and unverified claims are noise. --scope user is already the default, and
+    // nothing in `claude plugin install --help` says an install needs a restart.
+    expect(text).not.toMatch(/--scope|--yes|\brestart\b/i);
+  }
 });
 
 test("the repository publishes the skill as a plugin", () => {

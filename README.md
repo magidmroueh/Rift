@@ -9,17 +9,21 @@ It is a Claude Code skill. It needs `git` and a JavaScript runtime and nothing e
 ## Install
 
 ```
-/plugin install rift-review --marketplace magidmroueh/Rift
-```
-
-On Claude Code before 2.1.275, add the marketplace first:
-
-```
 /plugin marketplace add magidmroueh/Rift
 /plugin install rift-review@rift
 ```
 
-Or copy `skills/rift-review/` into a project's `.claude/skills/`, or into `~/.claude/skills/` to have it everywhere.
+Then say **review this**.
+
+The same thing from a shell, which is what to use when an agent is doing the installing:
+
+```sh
+claude plugin marketplace add magidmroueh/Rift
+claude plugin install rift-review@rift
+```
+
+Or skip the plugin entirely and copy `skills/rift-review/` into a project's `.claude/skills/`,
+or into `~/.claude/skills/` to have it everywhere.
 
 It needs `git` on the PATH, plus either `bun` or Node 22.18 or later. The collector is
 TypeScript with no build step: Bun runs it directly, and recent Node strips the types

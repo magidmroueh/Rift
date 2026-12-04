@@ -9,7 +9,8 @@ A diff tells you what the characters became. It does not tell you what was decid
 
 This skill produces a **decision record**: one entry per thing that was decided, each with its reason taken from the session that produced it, the behaviour before and after, and a judgement on whether the code matches the decision. The hunks sit under each decision, so the implementation is reviewable too.
 
-Run it in a **subagent**. The record is the deliverable; this session only relays the summary.
+Run it in the **`rift-reviewer`** agent, which ships with this plugin and holds the whole brief.
+The record is the deliverable; this session only relays the summary.
 
 ## 1. Pick the target
 
@@ -50,7 +51,9 @@ Shell edits count: a step is recorded when a `Bash` command writes a changed fil
 
 ## 3. Compose the record
 
-Follow `references/reviewer.md` exactly. Pass it to the subagent verbatim; do not paraphrase it and do not add criteria of your own.
+Start the **`rift-reviewer`** agent and tell it which `--kind` to collect, and the `--rev`, or
+`--base` and `--head`, if that kind needs them. It carries the whole brief, so give it the target
+and nothing else: do not restate the brief, summarise it, or add criteria of your own.
 
 ## 4. Write it and report
 

@@ -6,11 +6,16 @@ A diff tells you what the characters became. When an agent writes most of the co
 
 ## Install
 
-As a plugin, which is the usual way:
-
 ```
 /plugin marketplace add magidmroueh/Rift
 /plugin install rift-review@rift
+```
+
+The same thing from a shell, which is what to use when an agent is doing the installing:
+
+```sh
+claude plugin marketplace add magidmroueh/Rift
+claude plugin install rift-review@rift
 ```
 
 Or copy the directory yourself. For one project, put `rift-review/` in that repository's
