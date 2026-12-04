@@ -68,6 +68,14 @@ async function reviewPayload({ daemon, token }: Connection, id: string) {
   } else if (review.state === "ready") {
     notes.push("First review of this kind for the repository, so there is no delta.");
   }
+  const credited = observations.filter((item) => item.attribution.attribution !== "unknown");
+  if (credited.length) {
+    const counts = new Map<string, number>();
+    for (const item of credited) counts.set(item.attribution.attribution, (counts.get(item.attribution.attribution) ?? 0) + 1);
+    notes.push(`Attribution from approved session sources: ${[...counts].map(([label, n]) => `${n} ${label}`).join(", ")}. An observation's attribution says agent, manual, mixed or unknown, and override means a person set it by hand.`);
+  } else if (review.state === "ready") {
+    notes.push("No approved session source for this repository, so every observation's attribution is unknown. Run rift session import to add one.");
+  }
   const open = review.findings.filter((finding) => finding.status === "open").length;
   notes.push(review.findings.length
     ? `${open} of ${review.findings.length} finding(s) are open. Record new ones with add_findings; identical statements are not duplicated.`

@@ -79,6 +79,29 @@ async function dashboard() {
 }
 
 const severities = { high: "High", medium: "Medium", low: "Low", note: "Note" };
+const attributions = { agent: "Agent", manual: "Manual", mixed: "Mixed", unknown: "Unattributed" };
+
+function attributionControl(run, claim, refresh) {
+  const panel = el("div", undefined, "attribution");
+  const detail = claim.attribution;
+  const label = el("p");
+  label.append(el("span", attributions[detail.attribution] ?? detail.attribution, "badge attribution-" + detail.attribution));
+  if (detail.source === "override") label.append(" set by hand");
+  else if (detail.sessions.length) label.append(" from session " + detail.sessions.join(", "));
+  else if (detail.attribution === "unknown") label.append(" no approved session source covers these lines");
+  if (detail.note) label.append(el("small", detail.note));
+  panel.append(label);
+  const actions = el("div", undefined, "finding-actions");
+  for (const value of ["agent", "manual", "mixed"]) {
+    if (value === detail.attribution && detail.source === "override") continue;
+    actions.append(action("Mark " + attributions[value].toLowerCase(), async () => {
+      claim.attribution = await request("/" + run.id + "/attribution/" + claim.id, "PATCH", { attribution: value, note: null });
+      refresh();
+    }));
+  }
+  panel.append(actions);
+  return panel;
+}
 
 function findingRow(run, finding, show) {
   const row = el("li", undefined, "finding " + finding.status);
@@ -244,6 +267,7 @@ async function review(id) {
   evidence.append(el("h2","Retained evidence"),el("p","Choose an observation to inspect its source."));
   let selected;
   const buttons = new Map();
+  const repaint = new Map();
   async function show(claim) {
     selected = claim.id;
     for (const button of buttons.values()) button.removeAttribute("aria-current");
@@ -257,14 +281,26 @@ async function review(id) {
       if (data.hunk) evidence.append(el("pre", data.hunk.text, "patch"));
       else evidence.append(el("p", data.omission ? "Omitted · " + (omissionLabels[data.omission] ?? data.omission)
         : "Metadata change · " + data.oldMode + " → " + data.newMode));
-      evidence.append(action("Cite in draft", () => notes.cite(claim.id)));
+      evidence.append(attributionControl(run, claim, () => {
+        repaint.get(claim.id)?.();
+        return show(claim);
+      }), action("Cite in draft", () => notes.cite(claim.id)));
     } finally { if (selected === claim.id) evidence.removeAttribute("aria-busy"); }
   }
   const list = el("ul", undefined, "claims");
   for (const claim of run.claims) {
     const row = el("li");
     const button = action(claim.statement, () => show(claim));
-    if (claim.change) button.append(el("span", claim.change, "badge " + claim.change));
+    const badges = el("span");
+    const paint = () => {
+      badges.replaceChildren();
+      if (claim.change) badges.append(el("span", claim.change, "badge " + claim.change));
+      if (claim.attribution.attribution !== "unknown")
+        badges.append(el("span", attributions[claim.attribution.attribution], "badge attribution-" + claim.attribution.attribution));
+    };
+    paint();
+    repaint.set(claim.id, paint);
+    button.append(badges);
     buttons.set(claim.id, button);
     row.append(button); list.append(row);
   }

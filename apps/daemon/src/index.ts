@@ -1,5 +1,6 @@
 import { reviewApi } from "./reviews";
 import { comparisonApi } from "./comparisons";
+import { sessionApi } from "./sessions";
 import { Database } from "bun:sqlite";
 import {
   createHmac,
@@ -181,6 +182,7 @@ export function createDaemonApp(
       if (c.req.method !== "GET" && c.req.header("origin") !== getOrigin()) return c.json({ code: "origin_rejected" }, 403);
     }, wakeReviews));
     app.route("/api/v1/targets", comparisonApi(storage, cliAuthorized));
+    app.route("/api/v1/sessions", sessionApi(storage, cliAuthorized));
     app.post("/api/v1/repos", bodyLimit({ maxSize: 32 * 1024 }), async (c) => {
       if (!cliAuthorized(c.req.header("authorization"))) {
         const session = getCookie(c, "rift_session");

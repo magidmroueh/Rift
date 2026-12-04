@@ -8,6 +8,13 @@ import {
   type FindingStatus,
   findingSchema,
   findingsResultSchema,
+  attributionDetailSchema,
+  type AttributionOverride,
+  attributionOverrideSchema,
+  type SessionAdapter,
+  importResultSchema,
+  importSessionSchema,
+  sessionSourceListSchema,
   healthProofSchema,
   handshakeMessage,
   registerRepoSchema,
@@ -144,6 +151,44 @@ export async function updateFinding(port: number, token: string, reviewId: strin
   return findingSchema.parse(await reviewRequest(port, token,
     `/${targetIdSchema.parse(reviewId)}/findings/${targetIdSchema.parse(findingId)}`, "Updating the finding failed",
     { method: "PATCH", body: JSON.stringify({ status }) }));
+}
+
+export async function setAttribution(port: number, token: string, reviewId: string, claimId: string, override: AttributionOverride) {
+  return attributionDetailSchema.parse(await reviewRequest(port, token,
+    `/${targetIdSchema.parse(reviewId)}/attribution/${targetIdSchema.parse(claimId)}`, "Setting the attribution failed",
+    { method: "PATCH", body: JSON.stringify(attributionOverrideSchema.parse(override)) }));
+}
+
+async function sessionRequest(port: number, token: string, path: string, failure: string, init: RequestInit = {}) {
+  const response = await fetch(`http://127.0.0.1:${port}/api/v1/sessions${path}`, {
+    ...init,
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...init.headers },
+    redirect: "error",
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!response.ok) {
+    const code = await failureCode(response);
+    throw new RiftError(code, `${failure} (${code}).`);
+  }
+  return response.json();
+}
+
+export async function importSource(port: number, token: string,
+  input: { repositoryId: string; root: string; path: string; adapter: SessionAdapter }) {
+  return importResultSchema.parse(await sessionRequest(port, token, "", "Importing the session source failed", {
+    method: "POST", body: JSON.stringify(importSessionSchema.parse(input)),
+  }));
+}
+
+export async function listSources(port: number, token: string, repositoryId: string) {
+  return sessionSourceListSchema.parse(await sessionRequest(port, token,
+    `?repository=${targetIdSchema.parse(repositoryId)}`, "Listing session sources failed"));
+}
+
+export async function forgetSource(port: number, token: string, repositoryId: string, id: string) {
+  return sessionRequest(port, token,
+    `/${targetIdSchema.parse(id)}?repository=${targetIdSchema.parse(repositoryId)}`, "Forgetting the source failed",
+    { method: "DELETE" });
 }
 
 export async function listTargets(port: number, token: string, filter: { before?: string; repository?: string } = {}) {

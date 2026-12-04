@@ -19,6 +19,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { eq } from "drizzle-orm";
 import { canonicalBytes, changeSetSchema, type ChangeSet, type RepositoryProbe, type Registration } from "@rift/contracts";
 import { deltaMigration, findingsMigration, offlineReviews, reviewsMigration } from "./reviews";
+import { sessionsMigration, sessionStore } from "./sessions";
 import { artifacts, repositories, worktrees } from "./schema";
 
 function privateDir(path: string) {
@@ -77,6 +78,7 @@ const migrations = [
   reviewsMigration,
   findingsMigration,
   deltaMigration,
+  sessionsMigration,
 ];
 
 function migrate(db: Database, path: string, directory: string) {
@@ -288,5 +290,5 @@ export function openStorage(directory: string) {
       }
     },
   };
-  return { ...store, reviews: offlineReviews(sqlite, id => store.getTarget(id)) };
+  return { ...store, reviews: offlineReviews(sqlite, id => store.getTarget(id)), sessions: sessionStore(sqlite) };
 }

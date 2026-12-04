@@ -44,6 +44,11 @@ textarea { width:100%; display:block; margin:.4rem 0; padding:.7rem; resize:vert
 .finding-actions span { display:contents; }
 .badge { float:right; font-size:.72rem; text-transform:uppercase; letter-spacing:.04em; padding:.05rem .4rem; border-radius:.3rem; background:var(--border); margin-left:.6rem; }
 .badge.new { background:var(--accent); color:#fff; }
+.attribution { margin:.8rem 0 0; }
+.attribution p { margin:0 0 .3rem; }
+.badge.attribution-agent { background:#4a3a86; color:#fff; }
+.badge.attribution-manual { background:#2f6b57; color:#fff; }
+.badge.attribution-mixed { background:#8a5a2b; color:#fff; }
 .delta h3 { font:600 .95rem/1.5 system-ui,sans-serif; margin:.8rem 0 .3rem; }
 .gone { margin:0; padding-left:1.2rem; color:var(--muted); }
 .delta small { margin-left:.5rem; display:inline; }
