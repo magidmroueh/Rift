@@ -18,7 +18,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-type Hunk = { id: string; header: string; text: string; omitted: "credential" | null };
+type Hunk = { id: string; header: string; text: string; omitted: string | null };
 type FileChange = { path: string; status: string; hunks: Hunk[]; omitted: string | null };
 type Step = { at: string; reasoning: string | null; files: string[] };
 type Turn = { at: string; session: string; branch: string | null; prompt: string | null; steps: Step[] };
@@ -31,11 +31,42 @@ const dir = resolve(args.get("dir") ?? ".");
 const kind = args.get("kind") ?? "worktree";
 const warnings: string[] = [];
 
-function git(...parameters: string[]) {
+function run(parameters: string[]) {
   const proc = spawnSync("git", ["--no-pager", ...parameters], { cwd: dir, encoding: "utf8", maxBuffer: 1 << 28 });
   if (proc.error) throw proc.error;
+  return proc;
+}
+
+function git(...parameters: string[]) {
+  const proc = run(parameters);
   if (proc.status !== 0) throw new Error(`git ${parameters[0]} failed: ${(proc.stderr ?? "").trim()}`);
   return proc.stdout;
+}
+
+/**
+ * A file the agent created and never staged is still part of the change, but `git diff` only
+ * knows about tracked paths, so it would be left out of the record entirely. That is the worst
+ * kind of gap: the record looks complete while a whole new file is missing from it. Diffing
+ * each one against /dev/null puts it back, as the added file it is.
+ *
+ * Only the working tree needs this. A staged file is tracked, and so is anything in a commit.
+ * `--exclude-standard` honours .gitignore, so ignored files stay out.
+ */
+function untrackedDiff() {
+  if (kind !== "worktree") return "";
+  const listed = git("ls-files", "--others", "--exclude-standard", "-z");
+  const paths = listed.split("\0").filter(Boolean);
+  const parts: string[] = [];
+  for (const path of paths) {
+    // --no-index exits 1 whenever the files differ, which is always true here.
+    const proc = run(["diff", "--no-index", "--unified=3", "--no-color", "--", "/dev/null", path]);
+    if (proc.status === 0 || !proc.stdout) {
+      warnings.push(`${path} is untracked but produced no diff.`);
+      continue;
+    }
+    parts.push(proc.stdout);
+  }
+  return parts.join("");
 }
 
 /** A hunk is withheld only when it carries a credential value, never for naming one. */
@@ -46,20 +77,45 @@ const credentialName = /pass(?:word|wd|phrase)|secret|credential|authoriz|[\w$.-
 const placeholder = /^(?:x+|\*+|<.*>|\$\{.*\}|changeme|your[_-].*|example|none|null|undefined|true|false)$/i;
 const identifierPath = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
 
-function carriesCredential(text: string) {
-  if (strongSecret.test(text)) return true;
-  for (const line of text.split("\n")) {
-    const match = assignment.exec(line);
-    if (!match || !credentialName.test(match[1]!)) continue;
-    const raw = match[2]!.trim().replace(/[;,]+$/, "").trim();
-    const quoted = /^(['"`])(.*?)\1/.exec(raw);
-    const value = quoted ? quoted[2]! : raw;
-    if (!value || /\s/.test(value)) continue;
-    const literal = quoted || (/^[A-Za-z0-9._+/=~-]+$/.test(value) && !identifierPath.test(value));
-    const secretish = !placeholder.test(value) && ((/\d/.test(value) && value.length >= 6) || value.length >= 12);
-    if (literal && secretish) return true;
-  }
-  return false;
+const REDACTED = "\u2022\u2022\u2022 redacted \u2022\u2022\u2022";
+
+/** The secret-looking value on one line, or null when the line carries none. */
+function credentialValue(line: string) {
+  const match = assignment.exec(line);
+  if (!match || !credentialName.test(match[1]!)) return null;
+  const raw = match[2]!.trim().replace(/[;,]+$/, "").trim();
+  const quoted = /^(['"`])(.*?)\1/.exec(raw);
+  const value = quoted ? quoted[2]! : raw;
+  if (!value || /\s/.test(value)) return null;
+  const literal = quoted || (/^[A-Za-z0-9._+/=~-]+$/.test(value) && !identifierPath.test(value));
+  const secretish = !placeholder.test(value) && ((/\d/.test(value) && value.length >= 6) || value.length >= 12);
+  return literal && secretish ? value : null;
+}
+
+/**
+ * Replaces secret values and leaves the rest of the hunk readable.
+ *
+ * Blanking the whole hunk was the old behaviour and it cost far more than it protected: a
+ * single line that merely looked like a credential took the surrounding code out of the review
+ * with it, so the reviewer judged a decision it could not see. Masking the value keeps the
+ * protection exactly where it is needed and the code everywhere else.
+ */
+export function maskCredentials(text: string) {
+  let masked = false;
+  const lines = text.split("\n").map((line) => {
+    // A fresh global regex each time: a shared /g/ one carries lastIndex between lines.
+    let out = line.replace(new RegExp(strongSecret.source, "g"), () => {
+      masked = true;
+      return REDACTED;
+    });
+    const value = credentialValue(out);
+    if (value) {
+      masked = true;
+      out = out.replace(value, REDACTED);
+    }
+    return out;
+  });
+  return { text: lines.join("\n"), masked };
 }
 
 const sensitivePath =
@@ -91,7 +147,7 @@ function diffArguments() {
 }
 
 function collectChange(): FileChange[] {
-  const raw = git(...diffArguments(), "--unified=3", "--no-color", "--no-ext-diff", "--find-renames");
+  const raw = git(...diffArguments(), "--unified=3", "--no-color", "--no-ext-diff", "--find-renames") + untrackedDiff();
   const files: FileChange[] = [];
   let current: FileChange | null = null;
   let hunk: Hunk | null = null;
@@ -123,9 +179,10 @@ function collectChange(): FileChange[] {
       continue;
     }
     for (const entry of file.hunks) {
-      if (carriesCredential(entry.text)) {
-        entry.omitted = "credential";
-        entry.text = entry.header;
+      const { text, masked } = maskCredentials(entry.text);
+      if (masked) {
+        entry.omitted = "credential value";
+        entry.text = text;
       }
     }
   }

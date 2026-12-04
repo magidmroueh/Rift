@@ -1,6 +1,6 @@
 ---
 type: tool_used
 tool: Skill
-input_match: 'rift-review'
+input_match: 'decision-record'
 arm: with-only
 ---
