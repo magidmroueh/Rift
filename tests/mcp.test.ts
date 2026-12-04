@@ -48,7 +48,8 @@ test("the MCP server starts, reads and lists reviews of a checkout, names captur
     }));
     const tools = await client.listTools();
     expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
-      "add_findings", "get_evidence", "get_review", "list_reviews", "start_review", "update_finding",
+      "add_findings", "get_evidence", "get_review", "list_evals", "list_reviews", "start_review",
+      "submit_scores", "update_finding",
     ]);
 
     const started = await call("start_review", { directory: root, kind: "worktree" });
@@ -118,6 +119,42 @@ test("the MCP server starts, reads and lists reviews of a checkout, names captur
     expect(commit.data.target.mode).toBe("root");
     expect(commit.data.observations[0].hunk.text).toContain("+base");
     expect((await call("list_reviews", { directory: root })).data.reviews.map((row: Payload) => row.mode)).toEqual(["root", "worktree"]);
+
+    // The agent reads the rubrics, scores every eval and gets a verdict back.
+    const review = started.data.review.id as string;
+    const defined = await call("list_evals", { reviewId: review });
+    expect(defined.data.definitions.map((item: Payload) => item.name)).toEqual(["correctness", "security", "slop"]);
+    expect(defined.data.definitions[0].rubric).toContain("Score how likely");
+    expect(defined.data.definitions.every((item: Payload) => item.scored === null)).toBe(true);
+    expect((await call("get_review", { reviewId: review })).data.verdict.state).toBe("pending");
+
+    expect((await call("submit_scores", { reviewId: review, scores: [{ name: "ghost", score: 90, rationale: "x" }] })).error?.code)
+      .toBe("unknown_eval");
+    const low = await call("submit_scores", { reviewId: review, scores: [
+      { name: "correctness", score: 88, rationale: "the retry path is covered" },
+      { name: "security", score: 35, rationale: "the new branch trusts caller input" },
+      { name: "slop", score: 92, rationale: "every hunk serves the task" },
+    ] });
+    expect(low.data.verdict.state).toBe("human_required");
+    expect(low.data.verdict.reasons[0]).toMatchObject({ code: "below_minimum", eval: "security" });
+    expect(low.data.stabilised).toBe(false);
+
+    const fixed = await call("submit_scores", { reviewId: review, scores: [
+      { name: "correctness", score: 88, rationale: "unchanged" },
+      { name: "security", score: 90, rationale: "input is validated now" },
+      { name: "slop", score: 92, rationale: "unchanged" },
+    ] });
+    // Still the first run of this kind, so the loop has not settled even though every score passes.
+    expect(fixed.data.verdict.state).toBe("human_required");
+    expect(fixed.data.verdict.reasons.map((r: Payload) => r.code)).toEqual(["not_stable"]);
+    expect(fixed.data.verdict.reasons[0].detail).toContain("first scored run");
+
+    const payload = await call("get_review", { reviewId: review });
+    expect(payload.data.evals.map((item: Payload) => [item.name, item.score])).toEqual([
+      ["correctness", 88], ["security", 90], ["slop", 92],
+    ]);
+    expect(payload.data.notes[0]).toContain("Verdict: A human is required");
+    expect((await call("list_evals", { reviewId: review })).data.definitions[0].scored).toBe(88);
     expect(commit.data.delta).toBeNull();
     expect(commit.data.notes).toContain("First review of this kind for the repository, so there is no delta.");
 

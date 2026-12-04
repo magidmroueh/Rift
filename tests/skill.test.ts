@@ -32,10 +32,10 @@ test("the reviewer brief only names tools the MCP server registers", () => {
   );
   expect(registered.size).toBeGreaterThan(0);
   const mentioned = new Set(Array.from(brief.matchAll(/`([a-z]+_[a-z_]+)`/g), (match) => match[1]!));
-  const tools = [...mentioned].filter((name) => /^(start|get|add|update|list)_/.test(name));
+  const tools = [...mentioned].filter((name) => /^(start|get|add|update|list|submit)_/.test(name));
   expect(tools.length).toBeGreaterThan(2);
   for (const tool of tools) expect(registered).toContain(tool);
-  for (const required of ["start_review", "add_findings", "update_finding"]) {
+  for (const required of ["start_review", "list_evals", "submit_scores"]) {
     expect(mentioned).toContain(required);
   }
 });
@@ -48,16 +48,17 @@ test("the reviewer brief only names CLI selections and response fields the code 
   for (const flag of Array.from(fallback.matchAll(/--[a-z-]+/g), (match) => match[0])) {
     expect(help).toContain(flag);
   }
-  const contracts = readFileSync("packages/contracts/src/reviews.ts", "utf8");
-  // Field names the brief tells the reviewer to read must exist in the review payload schemas.
-  for (const field of ["observations", "findings", "delta", "notes", "omission", "citations", "suggestion", "severity"]) {
+  // Payload fields the brief tells the reviewer to read must exist in the review schemas.
+  for (const field of ["verdict", "evals", "observations", "delta", "notes", "rationale", "score", "movement"]) {
     expect(brief).toContain(field);
   }
-  for (const field of ["findings", "delta", "citations", "suggestion", "severity", "status"]) {
+  const contracts = readFileSync("packages/contracts/src/reviews.ts", "utf8")
+    + readFileSync("packages/contracts/src/evals.ts", "utf8");
+  for (const field of ["verdict", "evals", "rationale", "movement", "outOfDate", "stabilised"]) {
     expect(contracts).toContain(field);
   }
-  for (const status of ["resolved", "dismissed", "open"]) expect(contracts).toContain(status);
-  for (const severity of ["high", "medium", "low", "note"]) expect(contracts).toContain(`"${severity}"`);
+  for (const state of ["ready", "human_required", "blocked", "pending"]) expect(contracts).toContain(state);
+  for (const movement of ["improving", "regressing", "stable", "unsettled"]) expect(contracts).toContain(movement);
 });
 
 test("the project MCP configuration starts the server from this checkout", async () => {
@@ -77,5 +78,18 @@ test("the skill keeps the review out of the main conversation and never edits fi
   expect(brief).toContain("You do not edit files.");
   for (const forbidden of ["No Edit", "no commits"]) expect(brief).toContain(forbidden);
   // The report must stay free of diff text so the caller's context is not filled with the change.
-  expect(brief).toContain("Never include hunk text or a diff in the report.");
+  expect(brief).toContain("Never include hunk text or a diff");
+});
+
+test("the brief scores against rubrics instead of inventorying the diff", () => {
+  // The whole point of M3: coverage of every hunk is not the job, and the brief must not ask for it.
+  expect(brief).toContain("not to inventory the diff");
+  expect(brief).toContain("You are not required to read every hunk");
+  expect(brief).toMatch(/Prioritise in this order/);
+  // The superseded brief opened section 2 with "Read all of `hunk.text`".
+  expect(brief).not.toContain("Read all of");
+  expect(brief).toContain("Be honest about coverage.");
+  // The report leads with the decision, not a finding list.
+  expect(brief.indexOf("<verdict headline>")).toBeLessThan(brief.indexOf("Evidence: rift open"));
+  expect(skill).toContain("can this be merged with confidence");
 });

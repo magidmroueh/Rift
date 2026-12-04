@@ -11,6 +11,10 @@ import {
   attributionDetailSchema,
   type AttributionOverride,
   attributionOverrideSchema,
+  evalListSchema,
+  evalStateSchema,
+  type SubmitScores,
+  submitScoresSchema,
   type SessionAdapter,
   importResultSchema,
   importSessionSchema,
@@ -140,6 +144,16 @@ export async function getReviewEvidence(port: number, token: string, reviewId: s
 export async function getEvidence(port: number, token: string, reviewId: string, citationId: string) {
   return evidenceSchema.parse(await reviewRequest(port, token,
     `/${targetIdSchema.parse(reviewId)}/evidence/${targetIdSchema.parse(citationId)}`, "Reading the citation failed"));
+}
+
+export async function listEvals(port: number, token: string, reviewId: string) {
+  return evalListSchema.parse(
+    await reviewRequest(port, token, `/${targetIdSchema.parse(reviewId)}/evals`, "Listing evals failed"));
+}
+
+export async function submitScores(port: number, token: string, reviewId: string, input: SubmitScores) {
+  return evalStateSchema.parse(await reviewRequest(port, token, `/${targetIdSchema.parse(reviewId)}/scores`,
+    "Submitting scores failed", { method: "POST", body: JSON.stringify(submitScoresSchema.parse(input)) }));
 }
 
 export async function addFindings(port: number, token: string, reviewId: string, input: AddFindingsInput) {

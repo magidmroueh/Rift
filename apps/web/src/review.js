@@ -79,6 +79,53 @@ async function dashboard() {
 }
 
 const severities = { high: "High", medium: "Medium", low: "Low", note: "Note" };
+const verdictWords = {
+  ready: "Ready to merge", human_required: "A human is required", blocked: "Blocked", pending: "Waiting for scores",
+};
+const movementWords = {
+  first: "first run", improving: "improving", regressing: "regressing", stable: "stable", unsettled: "unsettled",
+};
+
+function verdictPanel(run) {
+  const panel = el("section", undefined, "panel verdict " + run.verdict.state);
+  panel.setAttribute("aria-label", "Verdict");
+  const head = el("div", undefined, "verdict-head");
+  head.append(el("span", verdictWords[run.verdict.state] ?? run.verdict.state, "verdict-state"),
+    el("span", run.verdict.stabilised ? "scores settled" : "scores still moving", "verdict-stability"));
+  panel.append(head, el("p", run.verdict.headline, "verdict-line"));
+  if (run.verdict.reasons.length) {
+    const list = el("ul", undefined, "gates");
+    for (const reason of run.verdict.reasons) list.append(el("li", reason.detail));
+    panel.append(list);
+  }
+  return panel;
+}
+
+function evalsPanel(run) {
+  const panel = el("section", undefined, "panel");
+  panel.setAttribute("aria-label", "Evals");
+  panel.append(el("h2", "Evals"));
+  if (!run.evals.length) {
+    panel.append(el("p", "No evals are defined for this repository.", "detail"));
+    return panel;
+  }
+  const list = el("ul", undefined, "evals");
+  for (const item of run.evals) {
+    const row = el("li", undefined, "eval " + item.movement);
+    const head = el("div", undefined, "eval-head");
+    head.append(el("span", item.score === null ? "—" : String(item.score), "eval-score"),
+      el("strong", item.name),
+      el("span", movementWords[item.movement] ?? item.movement, "eval-move"));
+    if (item.outOfDate) head.append(el("span", "rubric changed", "badge"));
+    row.append(head);
+    const history = item.series.map(point => point.score === null ? "—" : point.score);
+    if (history.length) row.append(el("p", "Runs · " + history.join(" → "), "detail"));
+    row.append(el("p", item.rationale ?? item.description, item.rationale ? "eval-why" : "detail"));
+    list.append(row);
+  }
+  panel.append(list);
+  return panel;
+}
 const attributions = { agent: "Agent", manual: "Manual", mixed: "Mixed", unknown: "Unattributed" };
 
 function attributionControl(run, claim, refresh) {
@@ -266,10 +313,13 @@ async function review(id) {
   evidence.setAttribute("aria-label", "Retained evidence");
   evidence.append(el("h2","Retained evidence"),el("p","Choose an observation to inspect its source."));
   let selected;
+  let observationsPanel;
   const buttons = new Map();
   const repaint = new Map();
   async function show(claim) {
     selected = claim.id;
+    // Following evidence from a finding or the delta reveals the observations it lives in.
+    if (observationsPanel) observationsPanel.open = true;
     for (const button of buttons.values()) button.removeAttribute("aria-current");
     buttons.get(claim.id)?.setAttribute("aria-current", "true");
     evidence.setAttribute("aria-busy","true");
@@ -309,7 +359,13 @@ async function review(id) {
   }
   claims.append(run.claims.length ? list : el("p", "This comparison contains no changes."));
   const left = el("div");
-  left.append(deltaPanel(run),findingsPanel(run, show),claims,evidence);
+  const observations = el("details", undefined, "observations");
+  observationsPanel = observations;
+  const summaryRow = el("summary");
+  summaryRow.append(el("span", `Observations · ${run.claims.length} hunk${run.claims.length === 1 ? "" : "s"}`));
+  observations.append(summaryRow, claims, evidence);
+  left.append(...(run.verdict ? [verdictPanel(run), evalsPanel(run)] : []),
+    deltaPanel(run), findingsPanel(run, show), observations);
   layout.append(left,notes.panel);
   root.append(layout);
 }

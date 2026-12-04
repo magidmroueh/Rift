@@ -2,7 +2,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolve } from "node:path";
 import {
-  addFindings, comparisonRequest, getEvidence, getReview, getReviewEvidence, listTargets, registerRepo, RiftError, updateFinding,
+  addFindings, comparisonRequest, getEvidence, getReview, getReviewEvidence, listEvals, listTargets,
+  registerRepo, RiftError, submitScores, updateFinding,
 } from "@rift/client";
 import { findingStatusSchema, severitySchema } from "@rift/contracts";
 import { z } from "zod";
@@ -47,6 +48,10 @@ function selectionFrom(input: StartInput): ReviewSelection {
   }
 }
 
+const movementWord: Record<string, string> = {
+  first: "first run", improving: "improving", regressing: "regressing", stable: "stable", unsettled: "unsettled",
+};
+
 async function reviewPayload({ daemon, token }: Connection, id: string) {
   let review = await getReview(daemon.port, token, id);
   const deadline = Date.now() + 15_000;
@@ -82,7 +87,34 @@ async function reviewPayload({ daemon, token }: Connection, id: string) {
     : "No findings recorded yet. Record them with add_findings, citing observation IDs.");
   if (review.state === "queued") notes.push("The review is still being prepared. Call get_review again.");
   if (review.state === "failed") notes.push("Retained evidence is unavailable for this review. Start it again after restoring the artifact.");
+  const evals = (review.evals ?? []).map((item) => ({
+    name: item.name,
+    description: item.description,
+    score: item.score,
+    movement: item.movement,
+    rationale: item.rationale,
+    outOfDate: item.outOfDate,
+    history: item.series.map((point) => point.score),
+  }));
+  if (review.verdict) {
+    notes.unshift(
+      `Verdict: ${review.verdict.headline}` +
+        (review.verdict.reasons.length
+          ? ` Gates: ${review.verdict.reasons.map((reason) => reason.detail).join(" ")}`
+          : ""),
+    );
+    if (review.verdict.state === "pending") {
+      notes.push("Score the evals with submit_scores. Call list_evals for the rubric of each one.");
+    } else if (review.verdict.state === "human_required") {
+      notes.push("Fix the causes named by the gates and score again. Scores must settle across runs before the verdict clears.");
+    }
+    if (evals.some((item) => item.movement === "unsettled" || item.movement === "regressing")) {
+      notes.push("A score is still moving between runs, so one more loop is warranted before handing over.");
+    }
+  }
   return {
+    verdict: review.verdict ?? null,
+    evals,
     review: { id: review.id, state: review.state, targetId: review.targetId },
     target: {
       mode: changes.mode,
@@ -145,6 +177,45 @@ export async function serveMcp(connect: () => Promise<Connection>) {
   }, (input) => guarded(async () => {
     const { daemon, token } = await connect();
     return { ...(await getEvidence(daemon.port, token, input.reviewId, input.citationId)), citationId: input.citationId };
+  }));
+  server.registerTool("list_evals", {
+    title: "List the evals defined for a review",
+    description: "Return every eval this repository defines, with the rubric to score it against and whether this review already has a score for it.",
+    inputSchema: { reviewId },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, (input) => guarded(async () => {
+    const { daemon, token } = await connect();
+    const listed = await listEvals(daemon.port, token, input.reviewId);
+    return {
+      ...listed,
+      guidance: "Read the retained hunks from get_review, judge each rubric against them, then call submit_scores once with every eval. A score is 0 to 100 and needs a rationale naming what drove it.",
+    };
+  }));
+  server.registerTool("submit_scores", {
+    title: "Score a review against its evals",
+    description: "Submit a score and rationale for each eval. The batch is atomic and rescoring an eval replaces its earlier result. Returns the verdict, which says whether a human is required.",
+    inputSchema: {
+      reviewId,
+      scores: z.array(z.object({
+        name: z.string().describe("The eval name exactly as list_evals gave it"),
+        score: z.int().min(0).max(100).describe("0 to 100, judged against that eval's rubric"),
+        rationale: z.string().min(1).max(4096).describe("What drove the score. Name the specific thing, not a summary of the change."),
+      })).min(1).max(32),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, (input) => guarded(async () => {
+    const { daemon, token } = await connect();
+    const state = await submitScores(daemon.port, token, input.reviewId, { scores: input.scores });
+    return {
+      verdict: state.verdict,
+      evals: state.evals.map((item) => ({
+        name: item.name, score: item.score, movement: item.movement, history: item.series.map((p) => p.score),
+      })),
+      stabilised: state.verdict.stabilised,
+      next: state.verdict.state === "ready"
+        ? "Every gate cleared. Report the verdict and stop."
+        : "Fix what the gates name, then score again. Report the verdict either way.",
+    };
   }));
   server.registerTool("add_findings", {
     title: "Record findings on a Rift review",

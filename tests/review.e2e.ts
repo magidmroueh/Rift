@@ -14,6 +14,16 @@ function fixtureGit(cwd: string) {
     ).toString().trim();
 }
 
+/** Observations sit behind a disclosure now that the verdict leads the page. */
+async function showObservations(page: import("@playwright/test").Page) {
+  // The panel is rendered after the review loads, so wait for it before opening.
+  await page.locator("details.observations").waitFor();
+  await page.evaluate(() => {
+    const panel = document.querySelector("details.observations");
+    if (panel) (panel as HTMLDetailsElement).open = true;
+  });
+}
+
 test("rift review lands on the staged changes in the browser, keeps a stale draft visible, and reopens after restart", async ({ browser }) => {
   test.setTimeout(90_000);
   const root = mkdtempSync(join(tmpdir(), "rift-review-e2e-"));
@@ -53,6 +63,11 @@ test("rift review lands on the staged changes in the browser, keeps a stale draf
     await page.goto(url.href);
     await expect(page).toHaveURL(`${url.origin}/?review=${url.searchParams.get("review")}`);
     await expect(page.getByRole("heading", { name: "Offline review" })).toBeVisible();
+    // The verdict leads the page and nothing has been scored yet.
+    const verdict = page.getByRole("region", { name: "Verdict" });
+    await expect(verdict.locator(".verdict-state")).toHaveText("Waiting for scores");
+    await expect(page.getByRole("region", { name: "Evals" }).getByText("correctness")).toBeVisible();
+    await showObservations(page);
     await expect(page.getByRole("button", { name: "Added main · line 1" })).toBeVisible();
     await page.getByRole("link", { name: "All reviews" }).click();
     await expect(page.getByRole("heading", { name: "Reviews" })).toBeVisible();
@@ -61,6 +76,7 @@ test("rift review lands on the staged changes in the browser, keeps a stale draf
     await expect(row.getByText("Staged changes", { exact: false })).toBeVisible();
     await row.getByRole("link", { name: "Open review" }).click();
     await expect(page).toHaveURL(`${url.origin}/?review=${staged.review.id}`);
+    await showObservations(page);
     const reviewId = new URL(page.url()).searchParams.get("review")!;
     await expect(page.getByRole("heading", { name: "Offline review" })).toBeVisible();
     const claim = page.getByRole("button", { name: "Modified a · line 1" });
@@ -93,6 +109,7 @@ test("rift review lands on the staged changes in the browser, keeps a stale draf
     }, { id: reviewId, statement });
     expect(recorded).toBe(200);
     await page.reload();
+    await showObservations(page);
     await expect(page.getByRole("heading", { name: "Findings · 1 open of 1" })).toBeVisible();
     const finding = page.locator(".finding", { hasText: statement });
     await expect(finding.getByText("High")).toBeVisible();
@@ -131,6 +148,7 @@ test("rift review lands on the staged changes in the browser, keeps a stale draf
     await expect(page.getByRole("heading", { name: "Offline review" })).toHaveCount(0);
     await page.goto(reopened.href);
     await expect(page).toHaveURL(`${reopened.origin}/?review=${reviewId}`);
+    await showObservations(page);
     await expect(page.getByRole("heading", { name: "Offline review" })).toBeVisible();
     await expect(page.getByLabel("Review notes")).toHaveValue("Second editor rewrote the notes.");
     await expect(page.getByText("Cited evidence · Modified a · line 1")).toBeVisible();
@@ -146,6 +164,7 @@ test("rift review lands on the staged changes in the browser, keeps a stale draf
     const next = new URL(await fixture.cli("review", "--directory", linked, "--staged", "--print-url"));
     expect(next.searchParams.get("review")).not.toBe(reviewId);
     await page.goto(next.href);
+    await showObservations(page);
     const delta = page.getByRole("region", { name: "Since the previous review" });
     await expect(delta.getByText("0 unchanged · 1 new · 1 gone · 0 finding(s) carried forward · 0 stale", { exact: false })).toBeVisible();
     await expect(delta.getByRole("link", { name: "previous review" })).toHaveAttribute("href", `/?review=${reviewId}`);

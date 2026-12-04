@@ -67,3 +67,4 @@ export type Registration = z.infer<typeof registrationSchema>;
 export * from "./comparisons";
 export * from "./reviews";
 export * from "./sessions";
+export * from "./evals";

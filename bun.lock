@@ -31,6 +31,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@rift/contracts": "workspace:*",
+        "@rift/evals": "workspace:*",
         "@rift/git": "workspace:*",
         "@rift/storage": "workspace:*",
         "hono": "4.12.14",
@@ -41,6 +42,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@rift/contracts": "workspace:*",
+        "@rift/evals": "workspace:*",
       },
     },
     "packages/contracts": {
@@ -48,6 +50,13 @@
       "version": "0.1.0",
       "dependencies": {
         "zod": "4.6.7",
+      },
+    },
+    "packages/evals": {
+      "name": "@rift/evals",
+      "version": "0.1.0",
+      "dependencies": {
+        "@rift/contracts": "workspace:*",
       },
     },
     "packages/git": {
@@ -62,6 +71,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@rift/contracts": "workspace:*",
+        "@rift/evals": "workspace:*",
         "drizzle-orm": "0.45.4",
       },
     },
@@ -80,6 +90,8 @@
     "@rift/contracts": ["@rift/contracts@workspace:packages/contracts"],
 
     "@rift/daemon": ["@rift/daemon@workspace:apps/daemon"],
+
+    "@rift/evals": ["@rift/evals@workspace:packages/evals"],
 
     "@rift/git": ["@rift/git@workspace:packages/git"],
 

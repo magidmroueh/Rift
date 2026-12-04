@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { hunkSchema } from "./comparisons";
+import { evalResultSchema, gateConfigSchema, verdictSchema } from "./evals";
 import { attributionDetailSchema } from "./sessions";
 
 export const startReviewSchema = z.strictObject({ targetId: z.uuid() });
@@ -63,6 +64,11 @@ export const reviewStateSchema = reviewRunSchema.extend({
   draft: draftSchema.nullable(),
   findings: z.array(findingSchema),
   delta: deltaSchema.nullable(),
+  // Absent only when the repository's checkout cannot be read for its eval definitions.
+  verdict: verdictSchema.optional(),
+  evals: z.array(evalResultSchema).optional(),
+  gates: gateConfigSchema.optional(),
+  problems: z.array(z.string()).optional(),
 });
 export type ReviewState = z.infer<typeof reviewStateSchema>;
 export const evidenceSchema = z.strictObject({

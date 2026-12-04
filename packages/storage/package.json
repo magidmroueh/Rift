@@ -6,6 +6,7 @@
   "exports": "./src/index.ts",
   "dependencies": {
     "drizzle-orm": "0.45.4",
-    "@rift/contracts": "workspace:*"
+    "@rift/contracts": "workspace:*",
+    "@rift/evals": "workspace:*"
   }
 }

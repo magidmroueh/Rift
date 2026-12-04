@@ -1,13 +1,35 @@
 import {
-  addFindingsSchema, attributionOverrideSchema, draftEditSchema, startReviewSchema, targetIdSchema, updateFindingSchema,
+  addFindingsSchema, attributionOverrideSchema, draftEditSchema, startReviewSchema, submitScoresSchema,
+  targetIdSchema, updateFindingSchema,
 } from "@rift/contracts";
+import type { EvalDefinition } from "@rift/contracts";
+import { decide, loadDefinitions, loadGates } from "@rift/evals";
 import type { openStorage } from "@rift/storage";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 
-export function reviewApi(reviews: ReturnType<typeof openStorage>["reviews"],
+export function reviewApi(storage: ReturnType<typeof openStorage>,
   authorize: (c: Context) => Response | undefined, wake: () => void) {
+  const reviews = storage.reviews;
   const api = new Hono();
+  /** Definitions and gates are read from the checkout on every request, so editing a rubric takes effect at once. */
+  function configuration(runId: string) {
+    const repositoryId = storage.repositoryOfRun(runId);
+    const root = repositoryId ? storage.checkoutRoot(repositoryId) : null;
+    if (!root) return null;
+    const loaded = loadDefinitions(root);
+    const gates = loadGates(root);
+    return { definitions: loaded.definitions, gates: gates.gates, problems: [...loaded.problems, ...gates.problems] };
+  }
+  function evalState(runId: string, runFailed: boolean) {
+    const config = configuration(runId);
+    if (!config) return null;
+    const evals = storage.scores.results(runId, config.definitions);
+    return {
+      verdict: decide(evals, config.gates, { runFailed, problems: config.problems }),
+      evals, gates: config.gates, problems: config.problems,
+    };
+  }
   api.use("*", async (c,next) => {
     const denied = authorize(c);
     if (denied) return denied;
@@ -35,7 +57,42 @@ export function reviewApi(reviews: ReturnType<typeof openStorage>["reviews"],
   });
   api.get("/:id", c => {
     const run = reviews.get(c.req.param("id"));
-    return run ? c.json(run) : c.json({code:"unknown_review"},404);
+    if (!run) return c.json({code:"unknown_review"},404);
+    const state = evalState(run.id, run.state === "failed");
+    return c.json(state ? { ...run, ...state } : run);
+  });
+  api.get("/:id/evals", c => {
+    const id = c.req.param("id");
+    if (!reviews.get(id)) return c.json({code:"unknown_review"},404);
+    const config = configuration(id);
+    if (!config) return c.json({code:"checkout_unavailable"},422);
+    const scored = new Map(storage.scores.results(id, config.definitions).map(item => [item.name, item]));
+    return c.json({
+      definitions: config.definitions.map((definition: EvalDefinition) => ({
+        ...definition,
+        scored: scored.get(definition.name)?.score ?? null,
+        outOfDate: scored.get(definition.name)?.outOfDate ?? false,
+      })),
+      problems: config.problems,
+    });
+  });
+  api.post("/:id/scores", bodyLimit({maxSize:128 * 1024}), async c => {
+    const id = c.req.param("id");
+    const run = reviews.get(id);
+    if (!run) return c.json({code:"unknown_review"},404);
+    if (run.state !== "ready") return c.json({code:"review_pending"},409);
+    const input = submitScoresSchema.safeParse(await c.req.json().catch(() => null));
+    if (!input.success) return c.json({code:"invalid_scores"},400);
+    const config = configuration(id);
+    if (!config) return c.json({code:"checkout_unavailable"},422);
+    const names = new Set<string>();
+    for (const entry of input.data.scores) {
+      if (names.has(entry.name)) return c.json({code:"duplicate_eval",eval:entry.name},400);
+      names.add(entry.name);
+    }
+    const result = storage.scores.submit(id, input.data.scores, config.definitions);
+    if (result.status !== 200) return c.json({code:result.code,eval:result.eval},result.status);
+    return c.json(evalState(id, false));
   });
   api.get("/:id/evidence", c => {
     const list = reviews.evidenceAll(c.req.param("id"));

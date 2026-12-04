@@ -5,6 +5,7 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "@rift/contracts": "workspace:*"
+    "@rift/contracts": "workspace:*",
+    "@rift/evals": "workspace:*"
   }
 }

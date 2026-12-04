@@ -1,11 +1,13 @@
 ---
 name: rift-review
-description: Review the current change with Rift in a separate subagent, which records findings against the exact retained hunks and reports issues plus what changed since the last review. Use when the user asks to review their work, review a change, review staged or working changes, a commit or a branch comparison, or asks what changed since the last review.
+description: Score the current change with Rift in a separate subagent, which returns a merge verdict, eval scores with their trend across runs, and what a human still needs to look at. Use when the user asks to review their work, review a change, review staged or working changes, a commit or a branch comparison, asks whether something is ready to merge, or asks what changed since the last review.
 ---
 
 # Rift review
 
-Run the review in a **subagent**, not in this conversation. The subagent reads every retained hunk and writes findings; this session only relays its report. Keep your own context free of the diff.
+Run the review in a **subagent**, not in this conversation. The subagent scores the change against this repository's evals and returns a verdict; this session only relays its report. Keep your own context free of the diff.
+
+Rift answers one question: can this be merged with confidence, and where does a human still need to look. The answer is a verdict backed by scores, not a list of hunks.
 
 ## Pick the target
 
@@ -30,8 +32,11 @@ If the Rift MCP tools are unavailable to the subagent, it falls back to the CLI,
 
 The subagent returns a short report. Pass it on with no diff and no re-derivation:
 
-1. Findings it recorded, highest severity first, each with file and line.
-2. What changed since the previous review, when there was one.
-3. The `rift open <review-id>` command for the evidence.
+1. The verdict, in its own line. Ready to merge, or a human is required and why.
+2. The eval scores with their movement across runs.
+3. What the reviewer examined and what it deliberately skipped.
+4. The `rift open <review-id>` command for the evidence.
 
-Then stop. Do not fix anything unless the user asks. If they ask you to fix a finding, make the change and offer to run the skill again, which marks the fixed finding stale and keeps the rest open.
+Then stop. Do not fix anything unless the user asks.
+
+**When the verdict says a human is required**, the loop matters more than the first result. Offer to fix what the gates named and run the skill again. Scores that move and then settle across runs are the signal that the work is done; a single passing run is not. Say so when the scores have not settled.

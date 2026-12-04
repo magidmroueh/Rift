@@ -175,7 +175,7 @@ export function createDaemonApp(
   });
 
   if (storage) {
-    app.route("/api/v1/reviews", reviewApi(storage.reviews, c => {
+    app.route("/api/v1/reviews", reviewApi(storage, c => {
       if (cliAuthorized(c.req.header("authorization"))) return;
       const session = getCookie(c, "rift_session");
       if (!session || (sessions.get(session) ?? 0) <= Date.now()) return c.json({ code: "unauthorized" }, 401);

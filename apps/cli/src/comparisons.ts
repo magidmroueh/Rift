@@ -2,7 +2,26 @@ import { resolve } from "node:path";
 import { comparisonRequest, registerRepo, RiftError, startReview } from "@rift/client";
 import { captureSchema, type Discovery, type FrozenComparison } from "@rift/contracts";
 import type { Command } from "commander";
+import { getReview } from "@rift/client";
 import { launchBrowser, signInUrl } from "./browser";
+
+const arrow: Record<string, string> = {
+  first: "·", improving: "▲", regressing: "▼", stable: "=", unsettled: "~",
+};
+
+/** The verdict is the answer; the scores explain it. Exits non-zero when a human is needed. */
+export async function printVerdict({ daemon, token }: Connection, reviewId: string) {
+  const review = await getReview(daemon.port, token, reviewId);
+  if (!review.verdict) return;
+  console.log(`\n${review.verdict.headline}`);
+  for (const item of review.evals ?? []) {
+    const score = item.score === null ? "  —" : String(item.score).padStart(3);
+    const history = item.series.map((point) => point.score ?? "—").join(" → ");
+    console.log(`  ${score} ${arrow[item.movement] ?? "·"} ${item.name.padEnd(12)} ${history}${item.outOfDate ? "  (rubric changed)" : ""}`);
+  }
+  for (const reason of review.verdict.reasons) console.log(`  gate · ${reason.detail}`);
+  if (review.verdict.state === "human_required" || review.verdict.state === "blocked") process.exitCode = 2;
+}
 
 export type Connection = { daemon: Discovery; token: string };
 export type ReviewSelection =
@@ -94,6 +113,7 @@ export function comparisonCommands(program: Command, connect: () => Promise<Conn
       }
       await launchBrowser(url);
       console.log(`Review ${review.id} is open in your browser. Reopen it later with rift open ${review.id}.`);
+      await printVerdict(connection, review.id);
     });
   program.command("show <id>")
     .description("Print a retained comparison in the terminal")

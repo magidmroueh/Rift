@@ -19,6 +19,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { eq } from "drizzle-orm";
 import { canonicalBytes, changeSetSchema, type ChangeSet, type RepositoryProbe, type Registration } from "@rift/contracts";
 import { deltaMigration, findingsMigration, offlineReviews, reviewsMigration } from "./reviews";
+import { scoresMigration, scoreStore } from "./evals";
 import { sessionsMigration, sessionStore } from "./sessions";
 import { artifacts, repositories, worktrees } from "./schema";
 
@@ -79,6 +80,7 @@ const migrations = [
   findingsMigration,
   deltaMigration,
   sessionsMigration,
+  scoresMigration,
 ];
 
 function migrate(db: Database, path: string, directory: string) {
@@ -290,5 +292,22 @@ export function openStorage(directory: string) {
       }
     },
   };
-  return { ...store, reviews: offlineReviews(sqlite, id => store.getTarget(id)), sessions: sessionStore(sqlite) };
+  return {
+    ...store,
+    reviews: offlineReviews(sqlite, id => store.getTarget(id)),
+    sessions: sessionStore(sqlite),
+    scores: scoreStore(sqlite),
+    /** Where `.rift` lives for a repository: its most recently seen checkout, else the common dir. */
+    checkoutRoot(repositoryId: string) {
+      const tree = sqlite.query<{ root: string }, [string]>(
+        "SELECT root FROM worktrees WHERE repositoryId=? ORDER BY lastSeenAt DESC,rowid DESC LIMIT 1").get(repositoryId);
+      if (tree) return tree.root;
+      return sqlite.query<{ commonDir: string }, [string]>(
+        "SELECT commonDir FROM repositories WHERE id=?").get(repositoryId)?.commonDir ?? null;
+    },
+    repositoryOfRun(runId: string) {
+      return sqlite.query<{ repositoryId: string }, [string]>(
+        "SELECT t.repositoryId FROM review_runs r JOIN targets t ON t.id=r.targetId WHERE r.id=?").get(runId)?.repositoryId ?? null;
+    },
+  };
 }
