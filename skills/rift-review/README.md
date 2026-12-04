@@ -6,12 +6,23 @@ A diff tells you what the characters became. When an agent writes most of the co
 
 ## Install
 
-As a plugin, which is the usual way:
+As a plugin, which is the usual way. From a shell, and this is the form to use when an agent is
+doing the installing:
+
+```sh
+claude plugin marketplace add magidmroueh/Rift
+claude plugin install rift-review@rift --scope user --yes
+```
+
+Or inside Claude Code:
 
 ```
 /plugin marketplace add magidmroueh/Rift
 /plugin install rift-review@rift
 ```
+
+Restart Claude Code afterwards. Use `--scope project` to install it for one repository instead
+of every project on the machine, and `claude plugin update rift-review` to pick up a new version.
 
 Or copy the directory yourself. For one project, put `rift-review/` in that repository's
 `.claude/skills/`. For every project, put it in `~/.claude/skills/`:
