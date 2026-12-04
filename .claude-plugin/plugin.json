@@ -2,7 +2,7 @@
   "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
   "name": "rift-review",
   "displayName": "Rift Review",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Review a change as a record of decisions: who decided what, why, what the behaviour was before and after, and whether the code does what the decision says.",
   "author": {
     "name": "Magid Mroueh",

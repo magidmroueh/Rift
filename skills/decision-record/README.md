@@ -18,12 +18,12 @@ claude plugin marketplace add magidmroueh/Rift
 claude plugin install rift-review@rift
 ```
 
-Or copy the directory yourself. For one project, put `rift-review/` in that repository's
+Or copy the directory yourself. For one project, put `decision-record/` in that repository's
 `.claude/skills/`. For every project, put it in `~/.claude/skills/`:
 
 ```sh
 mkdir -p ~/.claude/skills
-cp -R /path/to/Rift/skills/rift-review ~/.claude/skills/
+cp -R /path/to/Rift/skills/decision-record ~/.claude/skills/
 ```
 
 Either way, say **review this** in Claude Code from the project you want reviewed. It needs `git`

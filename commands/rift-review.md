@@ -6,7 +6,7 @@ allowed-tools: ["Bash", "Read", "Glob", "Grep", "Agent", "Skill"]
 
 Review the change the user named, as a Rift decision record.
 
-Load the `rift-review` skill with the Skill tool and follow it exactly. It says how to pick the
+Load the `decision-record` skill with the Skill tool and follow it exactly. It says how to pick the
 target, how to collect the evidence, which agent to start, and what to relay afterwards.
 
 The user's words for what to review: $ARGUMENTS
