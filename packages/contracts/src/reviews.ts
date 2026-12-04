@@ -8,7 +8,8 @@ export const reviewRunSchema = z.strictObject({
   state: z.enum(["queued", "ready", "failed"]),
 });
 export type ReviewRun = z.infer<typeof reviewRunSchema>;
-export const observationSchema = z.strictObject({ id: z.uuid(), statement: z.string() });
+export const changeSchema = z.enum(["new", "unchanged"]);
+export const observationSchema = z.strictObject({ id: z.uuid(), statement: z.string(), change: changeSchema.nullable() });
 export const draftSchema = z.strictObject({
   body: z.string(),
   revision: z.int().nonnegative(),
@@ -40,13 +41,25 @@ export const findingSchema = z.strictObject({
   createdAt: z.int(),
   updatedAt: z.int(),
   citations: z.array(z.uuid()),
+  carriedFrom: z.uuid().nullable(),
 });
 export type Finding = z.infer<typeof findingSchema>;
+export const deltaSchema = z.strictObject({
+  previousRunId: z.uuid(),
+  previousCreatedAt: z.int(),
+  unchanged: z.int().nonnegative(),
+  new: z.int().nonnegative(),
+  gone: z.array(z.strictObject({ id: z.uuid(), statement: z.string() })),
+  carried: z.int().nonnegative(),
+  stale: z.array(findingSchema),
+});
+export type Delta = z.infer<typeof deltaSchema>;
 export const findingsResultSchema = z.strictObject({ created: z.int().nonnegative(), findings: z.array(findingSchema) });
 export const reviewStateSchema = reviewRunSchema.extend({
   claims: z.array(observationSchema),
   draft: draftSchema.nullable(),
   findings: z.array(findingSchema),
+  delta: deltaSchema.nullable(),
 });
 export type ReviewState = z.infer<typeof reviewStateSchema>;
 export const evidenceSchema = z.strictObject({

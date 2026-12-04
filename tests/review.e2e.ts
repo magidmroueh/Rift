@@ -134,6 +134,18 @@ test("rift review lands on the staged changes in the browser, keeps a stale draf
     await expect(page.getByRole("link", { name: "All reviews" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Findings · 0 open of 1" })).toBeVisible();
     await expect(page.locator(".finding", { hasText: statement }).getByText("dismissed")).toBeVisible();
+    await expect(page.getByText("First review of this kind for the repository.")).toBeVisible();
+
+    writeFileSync(join(linked, "a"), "working again\n");
+    branch("add", "a");
+    const next = new URL(await fixture.cli("review", "--directory", linked, "--staged", "--print-url"));
+    expect(next.searchParams.get("review")).not.toBe(reviewId);
+    await page.goto(next.href);
+    const delta = page.getByRole("region", { name: "Since the previous review" });
+    await expect(delta.getByText("0 unchanged · 1 new · 1 gone · 0 finding(s) carried forward · 0 stale", { exact: false })).toBeVisible();
+    await expect(delta.getByRole("link", { name: "previous review" })).toHaveAttribute("href", `/?review=${reviewId}`);
+    await expect(delta.getByText("Modified a · line 1")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Modified a · line 1" })).toContainText("new");
   } finally {
     await context.close();
     await fixture.close();

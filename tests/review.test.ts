@@ -16,10 +16,10 @@ const hunk = (text: string, newStart = 1, newCount = 1, oldCount = 1) => ({
   oldStart: newStart, oldCount, newStart, newCount, text,
 });
 
-function changeSet(repositoryId: string, files: CommittedChangeSet["files"], seed = "1"): CommittedChangeSet {
+function changeSet(repositoryId: string, files: CommittedChangeSet["files"], seed = "1", mode: CommittedChangeSet["mode"] = "parent"): CommittedChangeSet {
   return {
     schemaVersion: 1, repositoryId, head: oid(seed), baseTip: null, comparisonBase: oid("0"),
-    mode: "parent", parent: 1, files,
+    mode, parent: mode === "parent" ? 1 : null, files,
   };
 }
 const modified = (name: string, hunks: ReturnType<typeof hunk>[], omission: null | "binary" = null, newMode = "100644") => ({
@@ -296,14 +296,91 @@ test("findings cite observations in their run, write atomically, collapse retrie
     reopened.close();
     reopened = undefined;
     const db = new Database(join(w.directory, "rift.sqlite"));
-    db.exec("DROP TABLE review_finding_citations; DROP TABLE review_findings; PRAGMA user_version=4;");
+    db.exec(`DROP TABLE review_finding_citations; DROP TABLE review_findings;
+      ALTER TABLE review_runs DROP COLUMN mode; ALTER TABLE review_runs DROP COLUMN previousRunId;
+      ALTER TABLE review_claims DROP COLUMN identity; ALTER TABLE review_claims DROP COLUMN change; PRAGMA user_version=4;`);
     db.close();
     reopened = openStorage(w.directory);
     expect(readdirSync(w.directory).filter(name => name.startsWith("backup-v4-"))).toHaveLength(1);
-    expect(reopened.reviews.get(pending.id)).toMatchObject({ state: "ready", findings: [], draft: null });
+    expect(reopened.reviews.get(pending.id)).toMatchObject({ state: "ready", findings: [], draft: null, delta: null });
     expect(reopened.reviews.get(pending.id)?.claims).toHaveLength(2);
     expect(reopened.reviews.addFindings(pending.id, "agent", [{ severity: "note", statement: "after upgrade", suggestion: null, citations: [a] }]))
       .toMatchObject({ status: 200, created: 1 });
+  } finally {
+    reopened?.close();
+    rmSync(w.directory, { recursive: true, force: true });
+  }
+});
+
+test("a repeated review reports new, unchanged and gone observations, carries open findings forward and leaves stale ones behind", async () => {
+  const w = workspace();
+  let reopened: ReturnType<typeof openStorage> | undefined;
+  try {
+    const earlier = w.store.saveTarget(changeSet(w.repositoryId, [
+      modified("a", [hunk("@@ -1 +1 @@ context\n-x\n+y\n")]),
+      modified("b", [hunk("+b\n")]),
+      modified("bin", [], "binary"),
+    ]));
+    const first = await w.start(earlier.id);
+    const before = await (await w.send("GET", "/" + first.run.id)).json();
+    expect(before.delta).toBeNull();
+    expect(before.claims.map((claim: { change: unknown }) => claim.change)).toEqual([null, null, null]);
+    const [a, b, bin] = before.claims.map((claim: { id: string }) => claim.id) as [string, string, string];
+    const recorded = await (await w.send("POST", `/${first.run.id}/findings`, { author: "agent", findings: [
+      { severity: "high", statement: "a is wrong", citations: [a] },
+      { severity: "medium", statement: "b lacks a test", citations: [b] },
+      { severity: "low", statement: "a and b together", citations: [a, b] },
+      { severity: "note", statement: "binary noted", citations: [bin] },
+    ] })).json();
+    const [onA, onB, onBoth, onBin] = recorded.findings as { id: string }[];
+    expect((await w.send("PATCH", `/${first.run.id}/findings/${onBin!.id}`, { status: "dismissed" })).status).toBe(200);
+
+    const unrelated = w.store.saveTarget(changeSet(w.repositoryId, [modified("a", [hunk("@@ -1 +1 @@\n-x\n+y\n")])], "9", "direct"));
+    const other = await w.start(unrelated.id);
+    expect((await (await w.send("GET", "/" + other.run.id)).json()).delta).toBeNull();
+
+    const later = w.store.saveTarget(changeSet(w.repositoryId, [
+      modified("a", [hunk("@@ -7 +7 @@ moved\n-x\n+y\n", 7)]),
+      modified("b", [hunk("+bb\n")]),
+      modified("bin", [], "binary"),
+      modified("c", [hunk("+c\n")]),
+    ], "2"));
+    const second = await w.start(later.id);
+    const after = await (await w.send("GET", "/" + second.run.id)).json();
+    expect(after.claims.map((claim: { statement: string; change: string }) => [claim.statement, claim.change])).toEqual([
+      ["Modified a · line 7", "unchanged"], ["Modified b · line 1", "new"], ["Modified bin", "unchanged"], ["Modified c · line 1", "new"],
+    ]);
+    expect(after.delta).toMatchObject({
+      previousRunId: first.run.id, unchanged: 2, new: 2, carried: 1,
+      gone: [{ id: b, statement: "Modified b · line 1" }],
+    });
+    expect(after.delta.stale.map((finding: { id: string }) => finding.id).sort()).toEqual([onB!.id, onBoth!.id].sort());
+    expect(after.findings).toHaveLength(1);
+    expect(after.findings[0]).toMatchObject({ statement: "a is wrong", status: "open", carriedFrom: onA!.id, citations: [after.claims[0].id] });
+    const evidence = await (await w.send("GET", `/${second.run.id}/evidence`)).json();
+    expect(evidence.map((item: { change: string }) => item.change)).toEqual(["unchanged", "new", "unchanged", "new"]);
+    expect((await w.start(later.id)).run.id).toBe(second.run.id);
+    expect((await (await w.send("GET", "/" + second.run.id)).json()).findings).toHaveLength(1);
+
+    expect((await w.send("PATCH", `/${first.run.id}/findings/${onB!.id}`, { status: "resolved" })).status).toBe(200);
+    expect((await (await w.send("GET", "/" + second.run.id)).json()).delta.stale.map((finding: { id: string }) => finding.id)).toEqual([onBoth!.id]);
+
+    w.store.close();
+    const db = new Database(join(w.directory, "rift.sqlite"));
+    db.exec(`ALTER TABLE review_runs DROP COLUMN mode; ALTER TABLE review_runs DROP COLUMN previousRunId;
+      ALTER TABLE review_claims DROP COLUMN identity; ALTER TABLE review_claims DROP COLUMN change;
+      ALTER TABLE review_findings DROP COLUMN carriedFrom; PRAGMA user_version=5;`);
+    db.close();
+    reopened = openStorage(w.directory);
+    expect(readdirSync(w.directory).filter(name => name.startsWith("backup-v5-"))).toHaveLength(1);
+    const legacy = reopened.reviews.get(second.run.id)!;
+    expect(legacy.delta).toBeNull();
+    expect(legacy.claims.map(claim => claim.change)).toEqual([null, null, null, null]);
+    expect(legacy.findings[0]?.carriedFrom).toBeNull();
+    const fresh = reopened.saveTarget(changeSet(w.repositoryId, [modified("d", [hunk("+d\n")])], "3"));
+    const run = reopened.reviews.enqueue(fresh.id)!;
+    reopened.reviews.processNext();
+    expect(reopened.reviews.get(run.id)?.delta).toBeNull();
   } finally {
     reopened?.close();
     rmSync(w.directory, { recursive: true, force: true });

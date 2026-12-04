@@ -62,6 +62,12 @@ async function reviewPayload({ daemon, token }: Connection, id: string) {
     "Hunk text is the retained evidence. Cite observation IDs when recording findings. The source checkout may have changed since.",
   ];
   if (omitted) notes.push(`${omitted} observation(s) carry no hunk text because the content was omitted; the omission field names the reason.`);
+  if (review.delta) {
+    const { unchanged, new: fresh, gone, carried, stale } = review.delta;
+    notes.push(`Compared with review ${review.delta.previousRunId}: ${unchanged} unchanged, ${fresh} new and ${gone.length} gone observation(s); ${carried} finding(s) carried forward, ${stale.length} stale on the earlier review. Each observation's change field says new or unchanged.`);
+  } else if (review.state === "ready") {
+    notes.push("First review of this kind for the repository, so there is no delta.");
+  }
   const open = review.findings.filter((finding) => finding.status === "open").length;
   notes.push(review.findings.length
     ? `${open} of ${review.findings.length} finding(s) are open. Record new ones with add_findings; identical statements are not duplicated.`
@@ -79,6 +85,7 @@ async function reviewPayload({ daemon, token }: Connection, id: string) {
     },
     observations,
     findings: review.findings,
+    delta: review.delta,
     draft: review.draft,
     notes,
     reopen: `rift open ${review.id}`,
