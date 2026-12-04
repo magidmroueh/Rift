@@ -15,12 +15,21 @@ function repo() {
     return proc.stdout.toString();
   };
   git("init", "-q", "-b", "main");
-  return { root, git, close: () => rmSync(root, { recursive: true, force: true }) };
+  return {
+    root, git,
+    close: () => {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(`${root}-home`, { recursive: true, force: true });
+    },
+  };
 }
+
+// The fake HOME sits beside the repository, never inside it, or Bun's cache lands in the diff.
+const fakeHome = (root: string) => `${root}-home`;
 
 const collect = (root: string, ...args: string[]) => {
   const proc = Bun.spawnSync([process.execPath, script, "--dir", root, ...args], {
-    env: { ...process.env, HOME: join(root, "home") },
+    env: { ...process.env, HOME: fakeHome(root) },
   });
   if (proc.exitCode) throw new Error(proc.stderr.toString());
   return JSON.parse(proc.stdout.toString());
@@ -62,7 +71,7 @@ test("turns keep each edit's own reason, count shell edits and skip subagent wor
     r.git("add", "-A");
 
     const slug = r.root.replace(/[^A-Za-z0-9]/g, "-");
-    const home = join(r.root, "home", ".claude", "projects", slug);
+    const home = join(fakeHome(r.root), ".claude", "projects", slug);
     mkdirSync(home, { recursive: true });
     const line = (o: unknown) => `${JSON.stringify(o)}\n`;
     writeFileSync(join(home, "s.jsonl"),
@@ -140,4 +149,34 @@ test("a shell command that writes a file is an edit, and only the file it writes
 test("a command naming no changed file writes nothing", () => {
   expect(shellWrites("sed -i '' s/a/b/ other/file.ts", changed)).toEqual([]);
   expect(shellWrites("", changed)).toEqual([]);
+});
+
+test("a root commit and a merge commit review as the change they made, not as nothing", () => {
+  const r = repo();
+  try {
+    writeFileSync(join(r.root, "a.ts"), "export const a = 1;\n");
+    r.git("add", "-A");
+    r.git("commit", "-qm", "root");
+    // `rev^!` excludes every parent, so a root commit has nothing to diff against.
+    const root = collect(r.root, "--kind", "commit", "--rev", "HEAD");
+    expect(root.change.map((f: any) => [f.path, f.status])).toEqual([["a.ts", "added"]]);
+    expect(root.change[0].hunks[0].text).toContain("+export const a = 1;");
+
+    r.git("checkout", "-qb", "side");
+    writeFileSync(join(r.root, "b.ts"), "export const b = 2;\n");
+    r.git("add", "-A");
+    r.git("commit", "-qm", "side");
+    r.git("checkout", "-q", "main");
+    writeFileSync(join(r.root, "c.ts"), "export const c = 3;\n");
+    r.git("add", "-A");
+    r.git("commit", "-qm", "main");
+    r.git("merge", "--no-ff", "--no-edit", "-q", "side");
+    // A merge has several parents, so it is reviewed against the first: what it brought in.
+    const merge = collect(r.root, "--kind", "commit", "--rev", "HEAD");
+    expect(merge.change.map((f: any) => f.path)).toEqual(["b.ts"]);
+
+    // An ordinary commit is unaffected.
+    const ordinary = collect(r.root, "--kind", "commit", "--rev", "side");
+    expect(ordinary.change.map((f: any) => f.path)).toEqual(["b.ts"]);
+  } finally { r.close(); }
 });

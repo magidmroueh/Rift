@@ -60,11 +60,26 @@ function carriesCredential(text: string) {
 const sensitivePath =
   /(?:^|\/)(?:\.env(?:\.|$)|\.npmrc$|\.netrc$|\.git-credentials$|id_(?:rsa|ed25519)(?:$|\.)|[^/]*\.(?:key|pem|p12|pfx)$)/i;
 
+/** Git's empty tree, which a root commit is diffed against because it has no parent. */
+const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+/**
+ * What to diff a commit against. `rev^!` excludes every parent, so it is empty both for a root
+ * commit, which has none, and for a merge, which has several. Either would review as no change
+ * at all, which is the worst possible failure: a silent empty record.
+ */
+function commitRange(rev: string) {
+  const parents = git("rev-list", "--parents", "-n", "1", rev).trim().split(/\s+/).slice(1);
+  if (!parents.length) return [emptyTree, rev];
+  // A merge is reviewed against its first parent, which is what it brought into that branch.
+  return parents.length === 1 ? [`${rev}^!`] : [parents[0]!, rev];
+}
+
 function diffArguments() {
   switch (kind) {
     case "staged": return ["diff", "--cached"];
     case "worktree": return ["diff"];
-    case "commit": return ["diff", `${args.get("rev") ?? "HEAD"}^!`];
+    case "commit": return ["diff", ...commitRange(args.get("rev") ?? "HEAD")];
     case "compare": return ["diff", `${args.get("base") ?? "main"}...${args.get("head") ?? "HEAD"}`];
     default: throw new Error(`unknown --kind ${kind}`);
   }
