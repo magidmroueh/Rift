@@ -58,8 +58,65 @@ export async function readGit(
 
 export const sensitivePath =
   /(?:^|\/)(?:\.env(?:\.|$)|\.npmrc$|\.netrc$|\.git-credentials$|id_(?:rsa|ed25519)(?:$|\.)|[^/]*\.(?:key|pem|p12|pfx)$)/i;
-export const sensitiveText =
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|sk-|AIza|AKIA)[A-Za-z0-9_-]{14,}|(?:password|secret|api[_-]?key|token)\s*[:=]\s*\S+|https?:\/\/[^/\s]+:[^/\s]+@/i;
+/**
+ * Credential detection, applied per hunk.
+ *
+ * A hunk is omitted only when it plausibly carries a credential *value*. Naming a credential is
+ * not enough: `password: string`, `token: z.string()` and `const { token = null } = options` are
+ * ordinary code and stay readable. A quoted literal, or a bare literal that is not an identifier
+ * or dotted path, assigned to a credential-named field is treated as a leak, as are private key
+ * blocks, known provider prefixes, JWTs and URLs carrying inline credentials.
+ */
+const strongSecret = new RegExp(
+  [
+    String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----`,
+    String.raw`\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}`,
+    String.raw`\bsk-[A-Za-z0-9_-]{16,}`,
+    String.raw`\bAIza[A-Za-z0-9_-]{30,}`,
+    String.raw`\bAKIA[A-Z0-9]{12,}`,
+    String.raw`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`,
+    String.raw`\bhttps?://[^\s/:@]+:[^\s/:@]+@`,
+  ].join("|"),
+);
+const assignment = /(?:^|[^\w$])([\w$.-]{1,64})["'`]?\s*[:=]+\s*(\S.*)$/;
+const credentialName = /pass(?:word|wd|phrase)|secret|credential|authoriz|[\w$.-]key\b|token/i;
+const placeholder =
+  /^(?:x+|\*+|\.+|-+|<.*>|\$\{.*\}|%[A-Za-z_]+%|changeme|your[_-].*|example|redacted|none|null|undefined|true|false)$/i;
+const identifierPath = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
+const bareLiteral = /^[A-Za-z0-9._+/=~-]+$/;
+
+/**
+ * A credential value is long or carries a digit. A short, word-shaped literal such as the
+ * `"cli-token"` in a credential reference is a name for a secret, not the secret itself.
+ */
+const secretish = (value: string) =>
+  !placeholder.test(value) && ((/\d/.test(value) && value.length >= 6) || value.length >= 12);
+
+function looksLikeCredentialValue(raw: string) {
+  const value = raw.trim().replace(/[;,]+$/, "").trim();
+  const quoted = /^(['"`])(.*?)\1/.exec(value);
+  if (quoted) {
+    const inner = quoted[2]!;
+    return !/\s/.test(inner) && secretish(inner);
+  }
+  // A bare value counts only when it cannot be read as an expression the code evaluates.
+  return bareLiteral.test(value) && !identifierPath.test(value) && secretish(value);
+}
+
+export function hasCredential(text: string) {
+  if (strongSecret.test(text)) return true;
+  for (const line of text.split("\n")) {
+    const match = assignment.exec(line);
+    if (match && credentialName.test(match[1]!) && looksLikeCredentialValue(match[2]!)) return true;
+  }
+  return false;
+}
+
+/** Replaces a hunk's text when it carries a credential, keeping its position in the file. */
+export function redactHunk<T extends { text: string }>(hunk: T) {
+  return hasCredential(hunk.text) ? { ...hunk, text: "", omission: "sensitive_text" as const } : hunk;
+}
+
 export const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 export function pathInfo(bytes: Buffer) {
   let display: string;

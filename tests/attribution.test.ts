@@ -116,6 +116,10 @@ test("observations are attributed to the agent, the human or both, and reimport 
     expect(imported).toMatchObject({ imported: 2, skipped: 0, diagnostics: [] });
     expect(imported.source).toMatchObject({ path, adapter: "rift-v1", sessions: 1, edits: 2, lines: 3 });
 
+    // Blank added lines are never reported by a session, so they must not drag a hunk to mixed.
+    const spaced = await w.review([file("src/a.ts", [patch(["const a = 1;", "", "   "])])], "9");
+    expect(spaced.state.claims[0].attribution).toMatchObject({ attribution: "agent", sessions: ["agent-1"] });
+
     const review = await w.review([
       file("src/a.ts", [patch(["const a = 1;"])]),
       file("src/both.ts", [patch(["const fromAgent = 1;", "const byHand = 2;"])]),

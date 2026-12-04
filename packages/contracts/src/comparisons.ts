@@ -39,6 +39,8 @@ export const hunkSchema = z.strictObject({
   newStart: z.int().nonnegative(),
   newCount: z.int().nonnegative(),
   text: z.string(),
+  // Absent on artifacts frozen before per-hunk redaction, so reopening them keeps working.
+  omission: z.literal("sensitive_text").optional(),
 });
 const changeSchema = z.strictObject({
   oldPath: pathSchema.nullable(),

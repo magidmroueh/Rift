@@ -9,7 +9,7 @@ import {
   type MutableChangeSet,
   type MutableTarget,
 } from "@rift/contracts";
-import { patchHunks, pathInfo, readGit, sensitivePath, sensitiveText, utf8 } from "./evidence";
+import { patchHunks, pathInfo, readGit, redactHunk, sensitivePath, utf8 } from "./evidence";
 import {
   maxFile,
   readWorkingFile,
@@ -156,7 +156,7 @@ async function content(
   }
   if (bytes.includes(0)) return { bytes: empty, omission: "binary" };
   try {
-    if (sensitiveText.test(utf8.decode(bytes))) return { bytes: empty, omission: "sensitive_text" };
+    utf8.decode(bytes);
   } catch {
     return { bytes: empty, omission: "non_utf8" };
   }
@@ -224,7 +224,7 @@ async function render(root: string, entries: Entry[], sensitiveOids: Set<string>
         continue;
       }
       remaining -= patch.length;
-      file.hunks = patchHunks(utf8.decode(patch));
+      file.hunks = patchHunks(utf8.decode(patch)).map(redactHunk);
     }
     return files;
   } finally {
