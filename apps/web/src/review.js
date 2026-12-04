@@ -45,11 +45,11 @@ async function request(path, method = "GET", body) {
 }
 
 async function dashboard() {
-  root.append(el("h2", "Frozen comparisons"));
+  root.append(el("h2", "Reviews"));
   const list = el("ul", undefined, "targets");
   root.append(list);
   let next;
-  const more = action("Load older comparisons", loadPage);
+  const more = action("Load older reviews", loadPage);
   async function loadPage() {
     const page = await request("/targets" + (next ? "?before=" + encodeURIComponent(next) : ""));
     for (const item of page.targets) {
@@ -69,8 +69,8 @@ async function dashboard() {
     next = page.next;
     more.hidden = !next;
     if (!list.children.length) {
-      const empty = el("p", "Freeze a comparison in your checkout with ");
-      empty.append(el("code", "rift freeze --staged"), ". It will appear here.");
+      const empty = el("p", "Start a review from your checkout with ");
+      empty.append(el("code", "rift review --staged"), ". It will appear here.");
       root.append(empty);
     }
   }
@@ -129,7 +129,7 @@ function draftEditor(run) {
 async function review(id) {
   document.querySelector("h1").textContent = "Offline review";
   const status = document.querySelector("#connection");
-  root.append(link("All frozen comparisons", "/"));
+  root.append(link("All reviews", "/"));
   let run = await request("/" + encodeURIComponent(id));
   while (run.state === "queued") {
     status.textContent = "Preparing observations from retained evidence…";

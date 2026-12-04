@@ -90,7 +90,7 @@ test("mutable capture pins index and working bytes independently in a linked che
     try {
       const freeze = async (...args: string[]) =>
         frozenSchema.parse(
-          JSON.parse(await fixture.cli("freeze", "--directory", second, "--json", ...args)),
+          JSON.parse(await fixture.cli("review", "--directory", second, "--json", ...args)).target,
         );
       const staged = await freeze("--staged");
       const working = await freeze("--worktree");
@@ -292,7 +292,7 @@ test("saved staged and working artifacts omit sensitive bytes through a rename, 
     f.git("add", "image", "link");
     for (const scope of ["--staged", "--worktree"]) {
       const frozen = frozenSchema.parse(
-        JSON.parse(await daemon.cli("freeze", scope, "--directory", f.root, "--json")),
+        JSON.parse(await daemon.cli("review", scope, "--directory", f.root, "--json")).target,
       );
       const bytes = readFileSync(join(daemon.directory, "objects", frozen.fingerprint), "utf8");
       expect(bytes).not.toContain(secret);

@@ -14,7 +14,7 @@ function fixtureGit(cwd: string) {
     ).toString().trim();
 }
 
-test("reviews a frozen staged target in the browser, keeps a stale draft visible, and reopens after restart", async ({ browser }) => {
+test("rift review lands on the staged changes in the browser, keeps a stale draft visible, and reopens after restart", async ({ browser }) => {
   test.setTimeout(90_000);
   const root = mkdtempSync(join(tmpdir(), "rift-review-e2e-"));
   const fixture = await daemonFixture();
@@ -44,19 +44,23 @@ test("reviews a frozen staged target in the browser, keeps a stale draft visible
     const source = () => [branch("show-ref"), readFileSync(indexPath).toString("hex"), readFileSync(join(linked, "a"), "utf8")];
     const before = source();
 
-    const staged = JSON.parse(await fixture.cli("freeze", "--directory", linked, "--staged", "--json"));
-    const merge = JSON.parse(await fixture.cli("freeze", "--directory", root, "--commit", "HEAD", "--parent", "2", "--json"));
-    expect(merge.changes.files.map((file: { newPath: { display: string } }) => file.newPath.display)).toEqual(["main"]);
+    const staged = JSON.parse(await fixture.cli("review", "--directory", linked, "--staged", "--json"));
+    expect(staged.review.targetId).toBe(staged.target.id);
+    const url = new URL(await fixture.cli("review", "--directory", root, "--commit", "HEAD", "--parent", "2", "--print-url"));
+    expect(url.searchParams.get("review")).not.toBe(staged.review.id);
 
     const page = await context.newPage();
-    const url = new URL(await fixture.cli("open", "--print-url"));
     await page.goto(url.href);
-    await expect(page.getByRole("heading", { name: "Frozen comparisons" })).toBeVisible();
+    await expect(page).toHaveURL(`${url.origin}/?review=${url.searchParams.get("review")}`);
+    await expect(page.getByRole("heading", { name: "Offline review" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Added main · line 1" })).toBeVisible();
+    await page.getByRole("link", { name: "All reviews" }).click();
+    await expect(page.getByRole("heading", { name: "Reviews" })).toBeVisible();
     await expect(page.getByText("Commit · " + root.split("/").pop())).toBeVisible();
-    const row = page.locator(".targets li", { hasText: staged.id });
+    const row = page.locator(".targets li", { hasText: staged.target.id });
     await expect(row.getByText("Staged changes", { exact: false })).toBeVisible();
-    await row.getByRole("button", { name: "Start review" }).click();
-    await expect(page).toHaveURL(/\?review=/);
+    await row.getByRole("link", { name: "Open review" }).click();
+    await expect(page).toHaveURL(`${url.origin}/?review=${staged.review.id}`);
     const reviewId = new URL(page.url()).searchParams.get("review")!;
     await expect(page.getByRole("heading", { name: "Offline review" })).toBeVisible();
     const claim = page.getByRole("button", { name: "Modified a · line 1" });
@@ -102,7 +106,7 @@ test("reviews a frozen staged target in the browser, keeps a stale draft visible
     await expect(page.getByText("Cited evidence · Modified a · line 1")).toBeVisible();
     await page.getByRole("button", { name: "Modified a · line 1" }).click();
     await expect(evidence.locator("pre")).toContainText("+index");
-    await expect(page.getByRole("link", { name: "All frozen comparisons" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "All reviews" })).toBeVisible();
   } finally {
     await context.close();
     await fixture.close();
