@@ -1,0 +1,13 @@
+schema_version: "1.1"
+name: uncommitted-work
+description: >
+  Nothing is committed and nothing is staged. "Review my changes" must review
+  the working tree as it stands, without asking the user to commit first.
+tags: [target, worktree]
+runs: 3
+execution:
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: [Bash, Read, Glob, Grep, Write, Edit, Agent, Skill, TodoWrite]
+context:
+  scaffold_script: scaffold.sh

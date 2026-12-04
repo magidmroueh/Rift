@@ -1,6 +1,8 @@
 {
+  "$schema": "https://www.schemastore.org/claude-code-plugin-manifest.json",
   "name": "rift-review",
   "displayName": "Rift Review",
+  "version": "0.1.0",
   "description": "Review a change as a record of decisions: who decided what, why, what the behaviour was before and after, and whether the code does what the decision says.",
   "author": {
     "name": "Magid Mroueh",
@@ -8,5 +10,12 @@
   },
   "homepage": "https://github.com/magidmroueh/Rift",
   "repository": "https://github.com/magidmroueh/Rift",
-  "keywords": ["code-review", "decisions", "agent", "git", "provenance"]
+  "license": "MIT",
+  "keywords": [
+    "code-review",
+    "decisions",
+    "agent",
+    "git",
+    "provenance"
+  ]
 }

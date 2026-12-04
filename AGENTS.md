@@ -1,11 +1,15 @@
 # Rift implementation
 
-Rift is a Claude Code skill, not an application. It must keep running with `git` and `bun` and nothing else: no daemon, no database, no server, no network, no API key. A change that adds one of those is a change to what Rift is, so say so before making it.
+Rift is a Claude Code skill, not an application. It must keep running with `git` and a bare JavaScript runtime and nothing else: no daemon, no database, no server, no network, no API key, no build step. A change that adds one of those is a change to what Rift is, so say so before making it.
+
+The collector must run under both Bun and Node, because most people have one and not the other. That rules out `Bun.*`, `import.meta.main` and anything else one runtime has and the other does not, and it rules out TypeScript that cannot simply be erased: no enums, no parameter properties, no namespaces. A test guards this.
 
 The split is deliberate. The collector gathers evidence and makes no judgements. The brief in `references/reviewer.md` holds the judgement and is passed to the reviewer verbatim. Keep it that way: a heuristic that guesses where one decision ends and the next begins would be inventing the thing the record exists to report honestly.
 
 The record's value rests on never fabricating a reason. A change nothing explains is recorded as having no reason. Preserve that rule in any edit to the brief, and keep the test that guards it.
 
 Validate what you read from transcripts and diffs rather than trusting their shape. Withhold credential values, keep code that merely names a credential readable, and never write to the repository under review apart from the record file.
+
+Behaviour is checked by the eval suite in `evals/`, not only by unit tests. A change to the brief in `references/reviewer.md` or to the dispatcher changes what the reviewer does, and the unit tests cannot see that. Run `claude plugin eval . --scaffold --allow-tools Bash Write Edit` and read the no-plugin arm: a case that scores the same without the plugin is not measuring anything.
 
 Prefer deleting over adding. The whole reviewer is a few hundred lines; it stopped being useful the last time it grew past that.

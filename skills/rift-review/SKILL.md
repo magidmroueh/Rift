@@ -32,8 +32,12 @@ RIFT=$(ls "${CLAUDE_PLUGIN_ROOT:-/nonexistent}/skills/rift-review/scripts/collec
           skills/rift-review/scripts/collect.ts \
           .claude/skills/rift-review/scripts/collect.ts \
           ~/.claude/skills/rift-review/scripts/collect.ts 2>/dev/null | head -1)
-bun "$RIFT" --kind worktree --dir .
+RUNTIME=$(command -v bun || command -v node)
+"$RUNTIME" "$RIFT" --kind worktree --dir .
 ```
+
+It runs on either Bun or Node 22.18 and later, which strip the types natively. There is
+nothing to build and nothing to install.
 
 It prints JSON and writes nothing. You get:
 

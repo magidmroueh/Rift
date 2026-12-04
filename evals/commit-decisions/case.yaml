@@ -1,0 +1,14 @@
+schema_version: "1.1"
+name: commit-decisions
+description: >
+  One commit carries a real decision spread over three files plus an unrelated
+  drive-by edit. The record must group the three as one decision and keep the
+  drive-by separate, rather than emitting one entry per file.
+tags: [record, grouping]
+runs: 3
+execution:
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: [Bash, Read, Glob, Grep, Write, Edit, Agent, Skill, TodoWrite]
+context:
+  scaffold_script: scaffold.sh

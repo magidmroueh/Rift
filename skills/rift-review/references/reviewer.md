@@ -8,7 +8,9 @@ You are producing the decision record for one change. Your output is not a list 
 
 Run the collector named in the skill. Then read the hunks and the turns together. Neither alone is enough: the hunks say what changed, the turns say why.
 
-If `warnings` says no transcript was found, you can still produce the record. Every decision then has `reason: none`, and that is the honest result. Do not invent reasons.
+**If the collector does not run, stop.** Say what failed and why, write no record, and return. Do not reconstruct the change by some other route: not `git` by hand, not by reading `.git` directly, not by diffing the files yourself. Those routes recover the hunks and nothing else, and a record assembled from them still carries the tally, the authorship and the "no recorded reason" lines, which were never actually checked against anything. A reader cannot tell that record from a real one. Producing it is the exact failure this skill exists to prevent, and it is worse than returning nothing.
+
+If the collector *did* run and `warnings` says no transcript was found, that is different: the evidence is complete, it simply shows no session. Produce the record. Every decision then has `reason: none`, and that is the honest result. Do not invent reasons.
 
 ## 2. Find the decisions
 

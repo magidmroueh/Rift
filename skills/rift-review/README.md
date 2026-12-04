@@ -21,8 +21,9 @@ mkdir -p ~/.claude/skills
 cp -R /path/to/Rift/skills/rift-review ~/.claude/skills/
 ```
 
-Either way, say **review this** in Claude Code from the project you want reviewed. It needs `bun`
-and `git` on the PATH, and nothing else: no daemon, no database, no server, no API key.
+Either way, say **review this** in Claude Code from the project you want reviewed. It needs `git`
+and either `bun` or Node 22.18 or later on the PATH, and nothing else: no daemon, no database,
+no server, no API key, no build step.
 
 ## Use
 
@@ -33,14 +34,17 @@ RIFT=$(ls "${CLAUDE_PLUGIN_ROOT:-/nonexistent}/skills/rift-review/scripts/collec
           skills/rift-review/scripts/collect.ts \
           .claude/skills/rift-review/scripts/collect.ts \
           ~/.claude/skills/rift-review/scripts/collect.ts 2>/dev/null | head -1)
+RUNTIME=$(command -v bun || command -v node)
 
-bun "$RIFT" --kind worktree --dir .
-bun "$RIFT" --kind staged
-bun "$RIFT" --kind commit --rev HEAD
-bun "$RIFT" --kind compare --base main --head HEAD
+"$RUNTIME" "$RIFT" --kind worktree --dir .
+"$RUNTIME" "$RIFT" --kind staged
+"$RUNTIME" "$RIFT" --kind commit --rev HEAD
+"$RUNTIME" "$RIFT" --kind compare --base main --head HEAD
 ```
 
-That resolves the script whether the skill sits in the project or in your home directory.
+That resolves the script whether the skill sits in the project or in your home directory, and runs
+it under whichever runtime you have. The collector is TypeScript with no build step: Bun runs it
+directly, and Node 22.18 and later strip the types natively.
 
 The record is written to `.rift/reviews/<branch>.md`. Add `.rift/` to `.gitignore`, or commit the record alongside the change to put the why in your history.
 

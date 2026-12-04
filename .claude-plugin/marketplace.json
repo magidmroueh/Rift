@@ -1,4 +1,5 @@
 {
+  "$schema": "https://www.schemastore.org/claude-code-marketplace.json",
   "name": "rift",
   "description": "Rift: review a change as a record of decisions rather than a diff.",
   "owner": {
@@ -9,7 +10,8 @@
     {
       "name": "rift-review",
       "source": "./",
-      "description": "Produces a decision record for a change: who decided what, why, before and after, and whether the code matches the decision."
+      "description": "Produces a decision record for a change: who decided what, why, before and after, and whether the code matches the decision.",
+      "category": "development"
     }
   ]
 }
