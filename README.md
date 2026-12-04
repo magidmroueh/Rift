@@ -52,6 +52,17 @@ From an installed copy, point either runtime straight at the script. `skills/dec
 
 It prints JSON and writes nothing.
 
+## What the record shows
+
+The page opens on **States**, one before-and-after per decision. **Findings** is the ordinary
+code review, ordered P1 first, each saying what is wrong and what it costs. **Decisions by you**
+and **Decisions by the agent** split the change by who chose it, and a fifth tab appears when
+something cannot be attributed to either. **Diff** carries the whole change, unified or side by
+side, and a file named under any decision or finding jumps straight to it.
+
+The header counts the size of the change, read from the diff rather than from anything the
+reviewer wrote.
+
 ## What a decision carries
 
 - **Who** decided it. A prompt asking for one thing does not cover three, so a change the agent chose alone is marked as the agent's.
@@ -59,6 +70,10 @@ It prints JSON and writes nothing.
 - **Before and after**, as behaviour in plain words rather than as a diff.
 - **Whether the code matches the decision.** A decision whose implementation reaches further than its reason is a defect no diff review surfaces.
 - **The hunks** that implement it.
+
+Findings sit beside the decisions rather than inside them, because a decision can be entirely
+sound and still be implemented with a bug in it. Each one is P1 to P4 by what you should do
+about it, and each says what it costs, so you can disagree with the priority on the evidence.
 
 On a four-decision sample this found an authentication bypass an agent introduced while trying to improve availability, a lockout that never resets, and a cleanup method added to fix unbounded memory growth that nothing ever calls. None of the three are visible in a diff.
 

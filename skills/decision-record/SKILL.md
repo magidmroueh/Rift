@@ -57,8 +57,10 @@ reads, with the evidence and the judgement beside it as JSON. Each run gets its 
 so an earlier review is never written over. It returns a short summary. Relay:
 
 1. One line on what the change decides.
-2. The tally: decisions, how many the user made, how many the agent made alone, how many have no recorded reason, how many where the code diverges.
-3. The one or two decisions a person must look at, and why.
+2. The tally: the size of the change, decisions, how many the user made, how many the agent
+   made alone, how many have no recorded reason, how many where the code diverges, and the
+   findings by priority.
+3. Every P1 finding, and the one or two decisions a person must look at.
 4. The path to the record, and that it opens in a browser. Mention earlier runs if there are any.
 
 Then stop. Do not fix anything unless asked.

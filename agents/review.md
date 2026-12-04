@@ -100,12 +100,40 @@ Write `$REVIEW/decisions.json`:
       "note": "Only when the code diverges or something needs checking, else null",
       "hunks": ["h3", "h7"]
     }
+  ],
+  "findings": [
+    {
+      "priority": "P1",
+      "title": "One line on what is wrong",
+      "file": "src/auth.js",
+      "line": 42,
+      "what": "What is wrong, concretely enough to check",
+      "why": "What it costs, so the reader can judge the priority for themselves",
+      "hunks": ["h3"]
+    }
   ]
 }
 ```
 
 Every hunk id in the collector output must appear under exactly one decision. `unexplained` is
 filled in from the collector unless you set it yourself.
+
+`findings` is the ordinary code review, and it is separate from the decisions on purpose: a
+decision can be entirely sound and still be implemented with a bug in it. Judge the code, not
+the choice. `findings` may be empty, and an empty one is a real answer.
+
+Priority is what a reader should do about it, not how clever the catch was:
+
+- **P1** — do not merge. It is wrong, loses data, breaks a caller, or opens a hole.
+- **P2** — fix before this ships. It works today and will bite: a missing case, a silent
+  failure, a contract the code does not keep.
+- **P3** — worth doing. Clarity, a missing test, a naming or structure problem.
+- **P4** — a note. Say it once and move on.
+
+Write `why` as the cost, not as a restatement of `what`. "Any request slower than two seconds
+now fails outright, and the retry loop does not catch it" is a cost. "This is bad practice" is
+not, and nothing in it helps the reader decide. If you cannot say what it costs, it is not a
+finding; leave it out.
 
 Then render the page:
 
@@ -128,7 +156,9 @@ Return plain text, under about 150 words:
 ```
 <one line on what this change decides>
 
+N files · +N -N lines
 N decisions · N yours · N the agent's · N with no reason · N where the code diverges
+N findings · N P1 · N P2
 
 Worth your attention:
 - <decision title> — <why a person must look>
