@@ -1,6 +1,10 @@
 import type { Database } from "bun:sqlite";
 import { createHash, randomUUID } from "node:crypto";
-import { canonicalBytes, type DraftEdit, type FindingInput, type FindingStatus, type FrozenComparison } from "@rift/contracts";
+import {
+  type Attribution, type AttributionOverride, canonicalBytes, type DraftEdit, type FindingInput,
+  type FindingStatus, type FrozenComparison,
+} from "@rift/contracts";
+import { attributionFor } from "./sessions";
 
 export const reviewsMigration = `
 CREATE TABLE review_runs (
@@ -57,7 +61,14 @@ function observationIdentity(file: File, hunk: File["hunks"][number] | null) {
 }
 type Draft = { body: string; revision: number; citationId: string | null };
 type TargetRow = { targetId: string; repositoryId: string; repository: string; createdAt: number; runId: string | null };
-type Claim = { id: string; statement: string; fileIndex: number; hunkIndex: number | null; change: Change | null };
+type Claim = {
+  id: string; statement: string; fileIndex: number; hunkIndex: number | null; change: Change | null;
+  attribution: Attribution | null; attributionSessions: string | null;
+};
+type ClaimState = Omit<Claim, "fileIndex" | "hunkIndex"> & { identity: string | null };
+/** Added lines carry the evidence a session edit can be matched against; context and deletions cannot. */
+const addedLines = (hunk: File["hunks"][number] | null) =>
+  hunk ? hunk.text.split("\n").filter(line => line.startsWith("+") && !line.startsWith("+++")).map(line => line.slice(1)) : [];
 type File = FrozenComparison["changes"]["files"][number];
 function describe(file: File, hunk: File["hunks"][number] | null) {
   return { path: (file.newPath ?? file.oldPath)?.display, oldMode: file.oldMode, newMode: file.newMode,
@@ -71,6 +82,22 @@ const verbs: Record<string, string> = {
 export function offlineReviews(db: Database, load: (id: string) => FrozenComparison | null) {
   const lookup = db.query<Run, [string]>("SELECT id,targetId,state,createdAt,previousRunId FROM review_runs WHERE id=?");
   const identities = db.query<IdentityRow, [string]>("SELECT id,identity,statement FROM review_claims WHERE runId=? ORDER BY fileIndex,hunkIndex");
+  const repositoryOf = db.query<{ repositoryId: string }, [string]>(
+    "SELECT t.repositoryId FROM review_runs r JOIN targets t ON t.id=r.targetId WHERE r.id=?");
+  const overrides = db.query<{ identity: string; attribution: Attribution; note: string | null }, [string]>(
+    "SELECT identity,attribution,note FROM attribution_overrides WHERE repositoryId=?");
+  /** A stored override wins over the computed attribution and follows the observation identity across reviews. */
+  function attributionOf(claim: Pick<ClaimState, "attribution" | "attributionSessions" | "identity">,
+    byIdentity: Map<string, { attribution: Attribution; note: string | null }>) {
+    const override = claim.identity ? byIdentity.get(claim.identity) : undefined;
+    if (override) return { ...override, source: "override" as const, sessions: [] };
+    return {
+      attribution: claim.attribution ?? ("unknown" as const),
+      source: "computed" as const,
+      sessions: claim.attributionSessions ? (JSON.parse(claim.attributionSessions) as string[]) : [],
+      note: null,
+    };
+  }
   const draft = db.query<Draft, [string]>("SELECT body,revision,citationId FROM review_drafts WHERE runId=?");
   const citation = db.query<{fileIndex: number; hunkIndex: number | null; targetId: string}, [string,string]>(
     "SELECT fileIndex,hunkIndex,targetId FROM review_claims c JOIN review_runs r ON r.id=c.runId WHERE c.runId=? AND c.id=?");
@@ -152,12 +179,15 @@ export function offlineReviews(db: Database, load: (id: string) => FrozenCompari
       const before = new Map<string, string>();
       if (previous) for (const claim of identities.all(previous.id)) if (claim.identity) before.set(claim.identity, claim.id);
       const mapped = new Map<string, string>();
-      const insert = db.query("INSERT INTO review_claims(id,runId,fileIndex,hunkIndex,statement,identity,change) VALUES(?,?,?,?,?,?,?)");
+      const insert = db.query(
+        "INSERT INTO review_claims(id,runId,fileIndex,hunkIndex,statement,identity,change,attribution,attributionSessions) VALUES(?,?,?,?,?,?,?,?,?)");
       const observe = (file: File, index: number, hunk: File["hunks"][number] | null, pos: number | null, statement: string) => {
         const identity = observationIdentity(file, hunk);
         const change = previous ? (before.has(identity) ? "unchanged" : "new") : null;
         const id = randomUUID();
-        insert.run(id, run.id, index, pos, statement, identity, change);
+        const credit = attributionFor(db, target.changes.repositoryId, (file.newPath ?? file.oldPath)?.key ?? null, addedLines(hunk));
+        insert.run(id, run.id, index, pos, statement, identity, change, credit.attribution,
+          credit.sessions.length ? JSON.stringify(credit.sessions) : null);
         const earlier = before.get(identity);
         if (earlier && !mapped.has(earlier)) mapped.set(earlier, id);
       };
@@ -208,12 +238,29 @@ export function offlineReviews(db: Database, load: (id: string) => FrozenCompari
     get(id: string) {
       const run = lookup.get(id);
       if (!run) return null;
-      const claims = db.query<{id:string;statement:string;change:Change|null},[string]>(
-        "SELECT id,statement,change FROM review_claims WHERE runId=? ORDER BY fileIndex,hunkIndex").all(id);
+      const rows = db.query<ClaimState,[string]>(
+        "SELECT id,statement,change,identity,attribution,attributionSessions FROM review_claims WHERE runId=? ORDER BY fileIndex,hunkIndex").all(id);
+      const byIdentity = new Map(overrides.all(repositoryOf.get(id)?.repositoryId ?? "")
+        .map(row => [row.identity, { attribution: row.attribution, note: row.note }]));
+      const claims = rows.map(({ identity: _identity, attribution: _attribution, attributionSessions: _sessions, ...claim }) =>
+        ({ ...claim, attribution: attributionOf(rows.find(row => row.id === claim.id)!, byIdentity) }));
       const { createdAt: _createdAt, previousRunId: _previous, ...state } = run;
       return { ...state, claims, draft: draft.get(id), findings: findings(id), delta: delta(run) };
     },
     findings,
+    setAttribution(runId: string, claimId: string, override: AttributionOverride) {
+      return db.transaction(() => {
+        const repository = repositoryOf.get(runId)?.repositoryId;
+        if (!repository) return null;
+        const claim = db.query<{ identity: string | null }, [string, string]>(
+          "SELECT identity FROM review_claims WHERE runId=? AND id=?").get(runId, claimId);
+        if (!claim?.identity) return null;
+        db.query(`INSERT INTO attribution_overrides VALUES(?,?,?,?,?)
+          ON CONFLICT(repositoryId,identity) DO UPDATE SET attribution=excluded.attribution,note=excluded.note,updatedAt=excluded.updatedAt`)
+          .run(repository, claim.identity, override.attribution, override.note ?? null, Date.now());
+        return { attribution: override.attribution, source: "override" as const, sessions: [], note: override.note ?? null };
+      }).immediate();
+    },
     addFindings(runId: string, author: string, inputs: FindingInput[]) {
       return db.transaction(() => {
         const run = lookup.get(runId);
@@ -252,13 +299,16 @@ export function offlineReviews(db: Database, load: (id: string) => FrozenCompari
       if (!run) return null;
       const target = load(run.targetId);
       if (!target) throw new Error("evidence_unavailable");
-      const claims = db.query<Claim,[string]>(
-        "SELECT id,statement,fileIndex,hunkIndex,change FROM review_claims WHERE runId=? ORDER BY fileIndex,hunkIndex").all(runId);
+      const claims = db.query<Claim & { identity: string | null },[string]>(
+        "SELECT id,statement,fileIndex,hunkIndex,change,identity,attribution,attributionSessions FROM review_claims WHERE runId=? ORDER BY fileIndex,hunkIndex").all(runId);
+      const byIdentity = new Map(overrides.all(target.changes.repositoryId)
+        .map(row => [row.identity, { attribution: row.attribution, note: row.note }]));
       return claims.map(claim => {
         const file = target.changes.files[claim.fileIndex];
         const hunk = claim.hunkIndex === null ? null : file?.hunks[claim.hunkIndex];
         if (!file || hunk === undefined) throw new Error("evidence_unavailable");
-        return { id: claim.id, statement: claim.statement, change: claim.change, ...describe(file, hunk) };
+        return { id: claim.id, statement: claim.statement, change: claim.change,
+          attribution: attributionOf(claim, byIdentity), ...describe(file, hunk) };
       });
     },
     saveDraft(id: string, edit: DraftEdit) {

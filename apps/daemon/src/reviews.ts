@@ -1,4 +1,6 @@
-import { addFindingsSchema, draftEditSchema, startReviewSchema, targetIdSchema, updateFindingSchema } from "@rift/contracts";
+import {
+  addFindingsSchema, attributionOverrideSchema, draftEditSchema, startReviewSchema, targetIdSchema, updateFindingSchema,
+} from "@rift/contracts";
 import type { openStorage } from "@rift/storage";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -64,6 +66,14 @@ export function reviewApi(reviews: ReturnType<typeof openStorage>["reviews"],
     if (!input.success) return c.json({code:"invalid_status"},400);
     const result = reviews.updateFinding(c.req.param("id"),finding.data,input.data.status);
     return result ? c.json(result) : c.json({code:"unknown_finding"},404);
+  });
+  api.patch("/:id/attribution/:claim",bodyLimit({maxSize:4096}),async c => {
+    const claim = targetIdSchema.safeParse(c.req.param("claim"));
+    if (!claim.success) return c.json({code:"invalid_observation"},400);
+    const input = attributionOverrideSchema.safeParse(await c.req.json().catch(() => null));
+    if (!input.success) return c.json({code:"invalid_attribution"},400);
+    const result = reviews.setAttribution(c.req.param("id"),claim.data,input.data);
+    return result ? c.json(result) : c.json({code:"unknown_observation"},404);
   });
   api.onError((_error,c) => c.json({code:"review_unavailable"},500));
   return api;

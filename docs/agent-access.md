@@ -20,6 +20,8 @@ Set `RIFT_DATA_DIR` in the server's environment to use a different state directo
 
 The repository ships a project-scoped `.mcp.json`, so the server is configured for anyone working in this checkout. The `rift-review` skill drives these tools from a subagent; see [the review skill](review-skill.md).
 
+Each observation carries an attribution when an approved session source covers the repository. See [attribution](attribution.md).
+
 ## Boundaries
 
 The server writes nothing to the repository. Observations are mechanical, one per retained hunk or omitted file, and the response says so. Omitted content keeps its reason and never its bytes. A review whose artifact is damaged reports a failed state. A directory outside a Git repository, a bare repository asked for staged changes, and an unknown review or citation each return a named error. Responses can be large: a review returns every hunk up to the artifact limit.

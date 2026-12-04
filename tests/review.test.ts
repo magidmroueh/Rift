@@ -223,7 +223,7 @@ test("frozen targets page from newest to oldest and v4 upgrades a populated v3 d
 
     w.store.close();
     const db = new Database(join(w.directory, "rift.sqlite"));
-    db.exec("DROP TABLE review_finding_citations; DROP TABLE review_findings; DROP TABLE review_drafts; DROP TABLE review_claims; DROP TABLE review_runs; PRAGMA user_version=3;");
+    db.exec("DROP TABLE attribution_overrides; DROP TABLE session_edit_lines; DROP TABLE session_edits; DROP TABLE session_sources; DROP TABLE review_finding_citations; DROP TABLE review_findings; DROP TABLE review_drafts; DROP TABLE review_claims; DROP TABLE review_runs; PRAGMA user_version=3;");
     db.close();
     const upgraded = openStorage(w.directory);
     try {
@@ -298,7 +298,8 @@ test("findings cite observations in their run, write atomically, collapse retrie
     const db = new Database(join(w.directory, "rift.sqlite"));
     db.exec(`DROP TABLE review_finding_citations; DROP TABLE review_findings;
       ALTER TABLE review_runs DROP COLUMN mode; ALTER TABLE review_runs DROP COLUMN previousRunId;
-      ALTER TABLE review_claims DROP COLUMN identity; ALTER TABLE review_claims DROP COLUMN change; PRAGMA user_version=4;`);
+      ALTER TABLE review_claims DROP COLUMN identity; ALTER TABLE review_claims DROP COLUMN change;
+      DROP TABLE attribution_overrides; DROP TABLE session_edit_lines; DROP TABLE session_edits; DROP TABLE session_sources; ALTER TABLE review_claims DROP COLUMN attribution; ALTER TABLE review_claims DROP COLUMN attributionSessions; PRAGMA user_version=4;`);
     db.close();
     reopened = openStorage(w.directory);
     expect(readdirSync(w.directory).filter(name => name.startsWith("backup-v4-"))).toHaveLength(1);
@@ -369,7 +370,8 @@ test("a repeated review reports new, unchanged and gone observations, carries op
     const db = new Database(join(w.directory, "rift.sqlite"));
     db.exec(`ALTER TABLE review_runs DROP COLUMN mode; ALTER TABLE review_runs DROP COLUMN previousRunId;
       ALTER TABLE review_claims DROP COLUMN identity; ALTER TABLE review_claims DROP COLUMN change;
-      ALTER TABLE review_findings DROP COLUMN carriedFrom; PRAGMA user_version=5;`);
+      ALTER TABLE review_findings DROP COLUMN carriedFrom;
+      DROP TABLE attribution_overrides; DROP TABLE session_edit_lines; DROP TABLE session_edits; DROP TABLE session_sources; ALTER TABLE review_claims DROP COLUMN attribution; ALTER TABLE review_claims DROP COLUMN attributionSessions; PRAGMA user_version=5;`);
     db.close();
     reopened = openStorage(w.directory);
     expect(readdirSync(w.directory).filter(name => name.startsWith("backup-v5-"))).toHaveLength(1);

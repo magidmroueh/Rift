@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { hunkSchema } from "./comparisons";
+import { attributionDetailSchema } from "./sessions";
 
 export const startReviewSchema = z.strictObject({ targetId: z.uuid() });
 export const reviewRunSchema = z.strictObject({
@@ -9,7 +10,9 @@ export const reviewRunSchema = z.strictObject({
 });
 export type ReviewRun = z.infer<typeof reviewRunSchema>;
 export const changeSchema = z.enum(["new", "unchanged"]);
-export const observationSchema = z.strictObject({ id: z.uuid(), statement: z.string(), change: changeSchema.nullable() });
+export const observationSchema = z.strictObject({
+  id: z.uuid(), statement: z.string(), change: changeSchema.nullable(), attribution: attributionDetailSchema,
+});
 export const draftSchema = z.strictObject({
   body: z.string(),
   revision: z.int().nonnegative(),

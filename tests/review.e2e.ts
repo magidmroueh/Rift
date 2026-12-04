@@ -69,6 +69,11 @@ test("rift review lands on the staged changes in the browser, keeps a stale draf
     await expect(evidence.getByRole("heading", { name: "a", level: 3 })).toBeVisible();
     await expect(evidence.locator("pre")).toContainText("+index");
     await expect(evidence.locator("pre")).not.toContainText("+working");
+    const attribution = evidence.locator(".attribution");
+    await expect(attribution).toContainText("no approved session source covers these lines");
+    await attribution.getByRole("button", { name: "Mark manual" }).click();
+    await expect(attribution).toContainText("Manual set by hand");
+    await expect(page.getByRole("button", { name: "Modified a · line 1" })).toContainText("Manual");
     await evidence.getByRole("button", { name: "Cite in draft" }).click();
     await expect(page.getByText("Cited evidence · Modified a · line 1")).toBeVisible();
     await page.getByLabel("Review notes").fill("The staged change looks right.");
@@ -146,6 +151,8 @@ test("rift review lands on the staged changes in the browser, keeps a stale draf
     await expect(delta.getByRole("link", { name: "previous review" })).toHaveAttribute("href", `/?review=${reviewId}`);
     await expect(delta.getByText("Modified a · line 1")).toBeVisible();
     await expect(page.getByRole("button", { name: "Modified a · line 1" })).toContainText("new");
+    // The override follows the observation identity, so the renamed-but-identical hunk keeps it.
+    await expect(page.locator(".claims button", { hasText: "Added a" })).toHaveCount(0);
   } finally {
     await context.close();
     await fixture.close();

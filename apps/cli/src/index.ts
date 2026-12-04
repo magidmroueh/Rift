@@ -5,6 +5,7 @@ import { targetIdSchema } from "@rift/contracts";
 import { dataDirectory } from "@rift/daemon";
 import { launchBrowser, signInUrl } from "./browser";
 import { comparisonCommands } from "./comparisons";
+import { sessionCommands } from "./sessions";
 import { discover, ensureDaemon } from "./daemon";
 import { serveMcp } from "./mcp";
 import { Command, CommanderError } from "commander";
@@ -25,6 +26,7 @@ const program = new Command()
   .version("0.1.0");
 program.exitOverride();
 comparisonCommands(program, ensureDaemon);
+sessionCommands(program, ensureDaemon);
 program
   .command("status")
   .option("--json")

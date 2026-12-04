@@ -29,6 +29,10 @@ Say **review this** in Claude Code and the `rift-review` skill runs the review i
 
 Run `claude mcp add rift -- bun /absolute/path/to/Rift/apps/cli/src/index.ts mcp` once to give Claude Code the Rift tools. Inside this repository the project `.mcp.json` already does it. The agent can then start a review of a checkout, read every retained hunk, record findings against the hunks it cites, and list earlier reviews without running Git itself. Findings appear in the browser beside their evidence, where you can resolve or dismiss them. A repeated review reports which hunks are new, unchanged or gone since the previous one, carries open findings forward when their evidence is unchanged, and lists the rest as stale. The daemon starts on demand. See [agent access](docs/agent-access.md).
 
+## Attribution
+
+Run `rift session import <file> --adapter claude-code` to approve a local agent transcript for a checkout. Rift indexes a digest of each line the agent added, never the text, and skips paths that hold credentials. Reviews prepared afterwards label each hunk agent, manual, mixed or unattributed, and you can correct a label in the browser. Use `rift session list` and `rift session forget <id>`. See [attribution](docs/attribution.md).
+
 ## Offline browser review
 
 Each `rift review` command lands in the browser review. Select an observation to inspect its retained hunk or omission, optionally cite it, and save a local draft. Run `rift open` for the list of reviews and `rift open <review-id>` to return to one after restarting the daemon. [Offline review workflow](docs/offline-review.md)
