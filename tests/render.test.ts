@@ -33,15 +33,15 @@ const base = {
 
 const styleOf = (html: string) => /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
 
-test("the page carries the four tabs, and only those when nothing is unattributed", () => {
+test("the page carries its tabs, and no Unattributed tab when nothing is", () => {
   const html = render(base, change);
-  for (const id of ["states", "you", "agent", "diff"]) {
+  for (const id of ["states", "findings", "you", "agent", "diff"]) {
     expect(html).toContain(`id="tab-${id}"`);
     expect(html).toContain(`id="p-${id}"`);
   }
   expect(html).not.toContain('id="tab-unknown"');
-  expect([...html.matchAll(/type="radio"/g)]).toHaveLength(4);
-  expect([...html.matchAll(/class="panel"/g)]).toHaveLength(4);
+  expect([...html.matchAll(/type="radio"/g)]).toHaveLength(5);
+  expect([...html.matchAll(/class="panel"/g)]).toHaveLength(5);
   expect([...html.matchAll(/ checked>/g)]).toHaveLength(1);
 });
 
@@ -54,14 +54,14 @@ test("exactly two kinds of rule decide what is visible", () => {
   const css = styleOf(render(base, change));
   const rules = [...css.matchAll(/([^{}\n]*)\{([^}]*display\s*:[^}]*)\}/g)]
     .map((m) => ({ selector: m[1]!.trim(), body: m[2]! }))
-    .filter((r) => /\.panel|#p-/.test(r.selector));
+    .filter((r) => /(^|[\s>~+])\.panel\b(?!s)|#p-/.test(r.selector));
 
   const hide = rules.filter((r) => /display\s*:\s*none/.test(r.body));
   const show = rules.filter((r) => !/display\s*:\s*none/.test(r.body));
 
   expect(hide).toHaveLength(1);
   expect(hide[0]!.selector).toBe(".panel");
-  expect(show).toHaveLength(4);
+  expect(show).toHaveLength(5);
   for (const rule of show) {
     // Each show rule is gated on its own radio, and far outranks the bare `.panel` hide rule.
     expect(rule.selector).toMatch(/^#tab-[a-z]+:checked~\.panels>#p-[a-z]+$/);
@@ -89,7 +89,7 @@ test("a decision nobody can attribute gets its own tab rather than vanishing", (
   const html = render(withUnknown, change);
   expect(html).toContain('id="tab-unknown"');
   expect(html).toContain("Mystery");
-  expect([...html.matchAll(/type="radio"/g)]).toHaveLength(5);
+  expect([...html.matchAll(/type="radio"/g)]).toHaveLength(6);
   // The generated rules keep pace with the generated tabs.
   expect(styleOf(html)).toContain("#tab-unknown:checked~.panels>#p-unknown{display:grid}");
 });
@@ -145,4 +145,82 @@ test("everything from the record is escaped, so a diff cannot inject markup", ()
   expect(html).not.toContain("<script>alert");
   expect(html).not.toContain("<img src=x");
   expect(html).toContain("&lt;script&gt;");
+});
+
+test("exactly two kinds of rule decide which diff table is on", () => {
+  // The same failure as the tabs, found again while adding side by side: `table.s{display:none}`
+  // tied with `table.diff{display:block}` on specificity and lost on source order, so both
+  // tables rendered at once. Every rule that switches the tables now carries .diff plus one
+  // more class, so it wins on specificity rather than on where it sits in the file.
+  const css = styleOf(render(base, change));
+  const rules = [...css.matchAll(/([^{}\n]*)\{([^}]*display\s*:[^}]*)\}/g)]
+    .map((m) => ({ selector: m[1]!.trim(), body: m[2]! }))
+    .filter((r) => /table\.diff/.test(r.selector));
+
+  const base_ = rules.filter((r) => r.selector === "table.diff");
+  const rest = rules.filter((r) => r.selector !== "table.diff");
+  expect(base_).toHaveLength(1);
+  expect(rest).toHaveLength(3);
+  for (const rule of rest) {
+    // Carries the base rule's own class plus at least one more, so order cannot decide it.
+    expect(rule.selector).toMatch(/table\.diff\.[su]$/);
+  }
+  expect(rest.map((r) => r.selector).sort()).toEqual([
+    ".sbs:checked~.panels table.diff.s",
+    ".sbs:checked~.panels table.diff.u",
+    "table.diff.s",
+  ]);
+});
+
+test("every file renders both a unified and a side-by-side table", () => {
+  const html = render(base, change);
+  expect([...html.matchAll(/class="diff u"/g)]).toHaveLength(2);
+  expect([...html.matchAll(/class="diff s"/g)]).toHaveLength(2);
+  expect(html).toContain('id="sbs"');
+  expect(html).toContain("Side by side");
+});
+
+test("the split view puts a removal opposite the line that replaced it", () => {
+  const html = render(base, change);
+  // -gone at old line 11 sits across from +added at new line 11.
+  expect(html).toContain(
+    '<tr><td class="ln">11</td><td class="lc del">-gone</td><td class="ln">11</td><td class="lc add">+added</td></tr>');
+  // Context appears on both sides with its own numbering.
+  expect(html).toContain(
+    '<tr><td class="ln">10</td><td class="lc ctx"> context</td><td class="ln">10</td><td class="lc ctx"> context</td></tr>');
+});
+
+test("findings are ordered by priority and carry what it costs", () => {
+  const withFindings = {
+    ...base,
+    findings: [
+      { priority: "P3", title: "Nit", what: "small", why: "minor", hunks: [] },
+      { priority: "P1", title: "Serious", what: "big", why: "breaks things", file: "src/auth.js", line: 12, hunks: ["h1"] },
+      { priority: "P2", title: "Middling", what: "medium", why: "annoying", hunks: [] },
+    ],
+  };
+  const html = render(withFindings, change);
+  expect(html).toContain('id="tab-findings"');
+  // Sorted, so the reader does not triage a list the reviewer already could have.
+  const order = [...html.matchAll(/<span class="pri">(P\d)<\/span>/g)].map((m) => m[1]);
+  expect(order).toEqual(["P1", "P2", "P3"]);
+  expect(html).toContain('class="finding p1"');
+  expect(html).toContain("breaks things");
+  expect(html).toContain("src/auth.js:12");
+  // The tally calls out P1s rather than burying them in a total.
+  expect(html).toContain("<span>findings, 1 P1</span>");
+});
+
+test("the tally reports the size of the change from the evidence", () => {
+  // Counted from the hunks, not taken from anything the reviewer wrote, so it cannot be wrong
+  // about the diff it is describing.
+  const html = render(base, change);
+  expect(html).toContain("<b>2</b><span>files</span>");
+  expect(html).toContain('<b class="a">+1</b> <b class="d">\u22121</b><span>lines</span>');
+});
+
+test("a record with no findings says so rather than showing an empty tab", () => {
+  const html = render(base, change);
+  expect(html).toContain("The reviewer raised no findings against this change.");
+  expect(html).not.toContain("<span>findings");
 });
