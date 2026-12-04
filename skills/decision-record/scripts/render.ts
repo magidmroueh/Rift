@@ -190,6 +190,9 @@ padding:.55rem .8rem;font:inherit;font-size:.9rem;font-weight:600;color:var(--mu
 [role=tab] b{display:inline-block;margin-left:.35rem;padding:0 .35rem;border-radius:.6rem;background:var(--raised);
 font-size:.75rem;font-variant-numeric:tabular-nums}
 [role=tab][aria-selected=true] b{background:var(--accent);color:var(--ground)}
+/* Must outrank the panel rule below: an author display: wins over the browser's own
+   [hidden] rule, so without this every panel stays visible and the tabs do nothing. */
+[hidden]{display:none!important}
 [role=tabpanel]{display:grid;gap:.9rem}
 .decision,.st{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:.35rem;padding:1.05rem 1.2rem}
 .impl-diverges{border-left-color:var(--bad)}

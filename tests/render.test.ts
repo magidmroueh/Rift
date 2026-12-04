@@ -48,6 +48,17 @@ test("the page carries the four tabs, and only those when nothing is unattribute
   expect([...html.matchAll(/role="tabpanel"[^>]*hidden/g)]).toHaveLength(3);
 });
 
+test("hidden panels are actually hidden in a standalone file", () => {
+  // [role=tabpanel]{display:grid} outranks the browser's own [hidden]{display:none}, so
+  // without an explicit rule every panel renders at once and clicking a tab does nothing.
+  // This passed unnoticed for one release because the artifact viewer injects its own
+  // [hidden] reset, so the published copy worked while the file on disk did not.
+  const html = render(base, change);
+  const css = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
+  expect(css).toContain("[hidden]{display:none!important}");
+  expect(css.indexOf("[hidden]")).toBeLessThan(css.indexOf("[role=tabpanel]{display:grid"));
+});
+
 test("a decision nobody can attribute gets its own tab rather than vanishing", () => {
   const withUnknown = {
     ...base,
