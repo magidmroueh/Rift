@@ -5,7 +5,7 @@ import { join } from "node:path";
 const dir = "skills/decision-record";
 const skill = readFileSync(join(dir, "SKILL.md"), "utf8");
 // The brief now lives in the agent the plugin ships, so it is one file, not two.
-const agentPath = "agents/rift-reviewer.md";
+const agentPath = "agents/review.md";
 const brief = readFileSync(agentPath, "utf8");
 const script = readFileSync(join(dir, "scripts/collect.ts"), "utf8");
 const renderer = readFileSync(join(dir, "scripts/render.ts"), "utf8");
@@ -35,7 +35,7 @@ test("the plugin ships a command, so the user types one plain thing", () => {
   expect(front![1]).toContain("description:");
   // The command is the front door and only delegates; the judgement stays in the skill and
   // the agent, so there is one copy of it rather than three that drift.
-  expect(command).toContain("rift-review");
+  expect(command).toContain("decision-record");
   expect(command).toContain("Skill tool");
   expect(command.length).toBeLessThan(1200);
 });
@@ -79,7 +79,7 @@ test("the plugin ships the reviewer as a named agent", () => {
     const at = line.indexOf(":");
     return [line.slice(0, at).trim(), line.slice(at + 1).trim()] as const;
   }));
-  expect(fields.get("name")).toBe("rift-reviewer");
+  expect(fields.get("name")).toBe("review");
   expect(fields.get("description")).toContain("decision");
   // Edit is withheld on purpose: a reviewer that can rewrite the code under review is not a
   // reviewer. Write stays, because the record file is the deliverable.
@@ -89,7 +89,7 @@ test("the plugin ships the reviewer as a named agent", () => {
   expect(tools).toContain("Write");
   expect(tools).not.toContain("Edit");
   // The skill must dispatch to it by name rather than pasting a brief it no longer holds.
-  expect(skill).toContain("rift-reviewer");
+  expect(skill).toContain("review");
 });
 
 test("the skill and its brief agree with what the collector actually emits", () => {
@@ -175,7 +175,7 @@ test("the brief holds the rules that make this a decision record, not a diff rev
   // The implementation is judged separately from the decision.
   for (const verdict of ["matches", "diverges", "unclear"]) expect(brief).toContain(verdict);
   expect(brief).toContain("Never put hunk text or a diff in the report");
-  expect(skill).toContain("rift-reviewer");
+  expect(skill).toContain("review");
 });
 
 test("a reviewer that cannot run the collector stops instead of improvising", () => {

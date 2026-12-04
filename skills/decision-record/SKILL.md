@@ -11,7 +11,8 @@ This skill produces a **decision record**: one entry per thing that was decided,
 record is an HTML page, because a tally, a before-and-after per decision and a diff under each
 one are not something you read comfortably as plain text.
 
-Run it in the **`rift-reviewer`** agent, which ships with this plugin and holds the whole brief.
+Run it in the **`rift-review:review`** agent, which ships with this plugin and holds the
+whole brief.
 The record is the deliverable; this session only relays the summary.
 
 ## 1. Pick the target
@@ -45,7 +46,7 @@ to build and nothing to install.
 
 ## 3. Compose the record
 
-Start the **`rift-reviewer`** agent and tell it which `--kind` to collect, and the `--rev`, or
+Start the **`rift-review:review`** agent and tell it which `--kind` to collect, and the `--rev`, or
 `--base` and `--head`, if that kind needs them. It carries the whole brief, so give it the target
 and nothing else: do not restate the brief, summarise it, or add criteria of your own.
 

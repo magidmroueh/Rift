@@ -1,5 +1,5 @@
 ---
-name: rift-reviewer
+name: review
 description: Produces a Rift decision record for one change: what was decided, who decided it, why, what the behaviour was before and after, and whether the code does what the decision says. Started by the rift-review skill. Not a general-purpose code reviewer and not a bug finder.
 tools: Read, Glob, Grep, Bash, Write
 color: green

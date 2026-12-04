@@ -149,13 +149,24 @@ ${links}
     tabs.splice(3, 0, ["unknown", `Unattributed <b>${byUnknown.length}</b>`, list(byUnknown, "")]);
   }
 
-  const nav = tabs.map(([id, label], i) =>
-    `<button role="tab" id="t-${id}" aria-controls="p-${id}" aria-selected="${i === 0}" data-tab="${id}">${label}</button>`).join("");
-  const panels = tabs.map(([id, , html], i) =>
-    `<section role="tabpanel" id="p-${id}" aria-labelledby="t-${id}"${i === 0 ? "" : " hidden"}>${html}${id === "states" ? left : ""}</section>`).join("");
+  // A radio group, not buttons toggling an attribute. One author rule hides every panel and
+  // one shows the checked one, so nothing depends on the browser's own [hidden] rule, and a
+  // keyboard moves between tabs natively. The page works with scripting switched off.
+  const radios = tabs.map(([id], i) =>
+    `<input type="radio" name="rift-tab" id="tab-${id}" class="tabin"${i === 0 ? " checked" : ""}>`).join("");
+  const nav = tabs.map(([id, label]) =>
+    `<label for="tab-${id}" class="tab">${label}</label>`).join("");
+  const panels = tabs.map(([id, , html]) =>
+    `<section class="panel" id="p-${id}">${html}${id === "states" ? left : ""}</section>`).join("");
+  // One show-rule per tab, generated beside the tabs themselves so the two cannot drift.
+  const tabCss = tabs.map(([id]) =>
+    `#tab-${id}:checked~.panels>#p-${id}{display:grid}\n#tab-${id}:checked~.tabs>label[for=tab-${id}]{color:var(--accent);border-bottom-color:var(--accent)}\n#tab-${id}:checked~.tabs>label[for=tab-${id}] b{background:var(--accent);color:var(--ground)}`).join("\n");
 
   const n = record.decisions.length;
-  const diverge = record.decisions.filter((d) => d.implementation !== "matches").length;
+  // "unclear" is not "diverges". Counting them together told the reader the code was wrong
+  // where the reviewer had only said it could not tell.
+  const diverge = record.decisions.filter((d) => d.implementation === "diverges").length;
+  const unclear = record.decisions.filter((d) => d.implementation === "unclear").length;
   const unreasoned = record.decisions.filter((d) => d.reasonSource === "none").length;
 
   return `<!doctype html>
@@ -182,18 +193,21 @@ h1{font-size:clamp(1.7rem,4vw,2.3rem);line-height:1.14;margin:0 0 .5rem;font-wei
 .tally div{display:flex;flex-direction:column}
 .tally b{font-size:1.35rem;font-variant-numeric:tabular-nums;line-height:1.1}
 .tally span{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
-[role=tablist]{display:flex;gap:.25rem;flex-wrap:wrap;border-bottom:1px solid var(--border);margin-bottom:1.4rem}
-[role=tab]{appearance:none;background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;
-padding:.55rem .8rem;font:inherit;font-size:.9rem;font-weight:600;color:var(--muted);cursor:pointer;border-radius:.25rem .25rem 0 0}
-[role=tab]:hover{color:var(--ink);background:var(--raised)}
-[role=tab][aria-selected=true]{color:var(--accent);border-bottom-color:var(--accent)}
-[role=tab] b{display:inline-block;margin-left:.35rem;padding:0 .35rem;border-radius:.6rem;background:var(--raised);
+/* The radios drive everything and are never seen. Kept in the layout, not display:none, so
+   they stay focusable and the keyboard can move between tabs. */
+.tabin{position:absolute;width:1px;height:1px;opacity:0;margin:0;pointer-events:none}
+.tabs{display:flex;gap:.25rem;flex-wrap:wrap;border-bottom:1px solid var(--border);margin-bottom:1.4rem}
+.tab{border-bottom:2px solid transparent;margin-bottom:-1px;padding:.55rem .8rem;font-size:.9rem;
+font-weight:600;color:var(--muted);cursor:pointer;border-radius:.25rem .25rem 0 0;user-select:none}
+.tab:hover{color:var(--ink);background:var(--raised)}
+.tab b{display:inline-block;margin-left:.35rem;padding:0 .35rem;border-radius:.6rem;background:var(--raised);
 font-size:.75rem;font-variant-numeric:tabular-nums}
-[role=tab][aria-selected=true] b{background:var(--accent);color:var(--ground)}
-/* Must outrank the panel rule below: an author display: wins over the browser's own
-   [hidden] rule, so without this every panel stays visible and the tabs do nothing. */
-[hidden]{display:none!important}
-[role=tabpanel]{display:grid;gap:.9rem}
+/* Exactly two rules decide what is visible: this one hides every panel, and the generated
+   :checked rule below shows one. Nothing else sets display on a panel, and no browser
+   default is involved, which is what made the previous version fail silently in a file
+   while looking correct inside a viewer that injected its own [hidden] reset. */
+.panel{display:none}
+.panel{gap:.9rem}
 .decision,.st{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:.35rem;padding:1.05rem 1.2rem}
 .impl-diverges{border-left-color:var(--bad)}
 .impl-unclear{border-left-color:var(--warn)}
@@ -244,6 +258,7 @@ td.lc{white-space:pre;width:100%}
 footer{margin-top:2.25rem;padding-top:1rem;border-top:1px solid var(--border);color:var(--muted);font-size:.86rem;font-family:var(--serif)}
 code{font-family:var(--mono);font-size:.88em;background:var(--raised);padding:.1rem .3rem;border-radius:.2rem}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+${tabCss}
 </style></head><body>
 <div class="wrap">
 <p class="eyebrow">Rift · decision record</p>
@@ -253,44 +268,27 @@ code{font-family:var(--mono);font-size:.88em;background:var(--raised);padding:.1
   <div><b>${n}</b><span>decisions</span></div>
   <div><b>${byYou.length}</b><span>you decided</span></div>
   <div><b>${byAgent.length}</b><span>agent decided</span></div>
-  <div><b>${diverge}</b><span>code diverges</span></div>
+  <div><b>${diverge}</b><span>code diverges</span></div>${
+  unclear ? `\n  <div><b>${unclear}</b><span>code unclear</span></div>` : ""}
   <div><b>${unreasoned}</b><span>no reason</span></div>
 </div>
-<div role="tablist" aria-label="Decision record">${nav}</div>
-${panels}
+<div class="tabwrap" role="group" aria-label="Decision record">${radios}<div class="tabs">${nav}</div><div class="panels">${panels}</div></div>
 <footer><p>Each decision says who made it, why, what the behaviour was before and after, and whether the code does what the decision says. A file name under a decision jumps to that file in the diff.</p></footer>
 </div>
 <script>
-(function () {
-  var tabs = [].slice.call(document.querySelectorAll('[role=tab]'));
-  function show(id) {
-    tabs.forEach(function (t) {
-      var on = t.dataset.tab === id;
-      t.setAttribute('aria-selected', String(on));
-      document.getElementById('p-' + t.dataset.tab).hidden = !on;
-    });
-  }
-  tabs.forEach(function (t, i) {
-    t.addEventListener('click', function () { show(t.dataset.tab); });
-    t.addEventListener('keydown', function (ev) {
-      var d = ev.key === 'ArrowRight' ? 1 : ev.key === 'ArrowLeft' ? -1 : 0;
-      if (!d) return;
-      ev.preventDefault();
-      var next = tabs[(i + d + tabs.length) % tabs.length];
-      next.focus();
-      show(next.dataset.tab);
-    });
+// Tabs work without this: they are radio inputs and CSS. The only thing scripting adds is the
+// jump from a file named under a decision to that file in the diff. If it fails, the link
+// still points at a real anchor.
+document.querySelectorAll("a.cite[data-tab]").forEach(function (a) {
+  a.addEventListener("click", function (ev) {
+    var radio = document.getElementById("tab-" + a.dataset.tab);
+    if (!radio) return;
+    ev.preventDefault();
+    radio.checked = true;
+    var target = document.querySelector(a.getAttribute("href"));
+    if (target) { target.open = true; target.scrollIntoView({ block: "start" }); }
   });
-  // A file name cited under a decision opens the Diff tab and scrolls to that file.
-  document.querySelectorAll('a.cite[data-tab]').forEach(function (a) {
-    a.addEventListener('click', function (ev) {
-      ev.preventDefault();
-      show(a.dataset.tab);
-      var target = document.querySelector(a.getAttribute('href'));
-      if (target) { target.open = true; target.scrollIntoView({ block: 'start' }); }
-    });
-  });
-})();
+});
 </script>
 </body></html>
 `;
