@@ -14,9 +14,39 @@ export const draftSchema = z.strictObject({
   revision: z.int().nonnegative(),
   citationId: z.uuid().nullable(),
 });
+export const severitySchema = z.enum(["high", "medium", "low", "note"]);
+export const findingStatusSchema = z.enum(["open", "resolved", "dismissed"]);
+export type FindingStatus = z.infer<typeof findingStatusSchema>;
+export const findingInputSchema = z.strictObject({
+  severity: severitySchema,
+  statement: z.string().min(1).max(4096),
+  suggestion: z.string().max(4096).nullable().default(null),
+  citations: z.array(z.uuid()).min(1).max(32),
+});
+export type FindingInput = z.infer<typeof findingInputSchema>;
+export const addFindingsSchema = z.strictObject({
+  author: z.string().min(1).max(120),
+  findings: z.array(findingInputSchema).min(1).max(100),
+});
+export type AddFindingsInput = z.input<typeof addFindingsSchema>;
+export const updateFindingSchema = z.strictObject({ status: findingStatusSchema });
+export const findingSchema = z.strictObject({
+  id: z.uuid(),
+  author: z.string(),
+  severity: severitySchema,
+  statement: z.string(),
+  suggestion: z.string().nullable(),
+  status: findingStatusSchema,
+  createdAt: z.int(),
+  updatedAt: z.int(),
+  citations: z.array(z.uuid()),
+});
+export type Finding = z.infer<typeof findingSchema>;
+export const findingsResultSchema = z.strictObject({ created: z.int().nonnegative(), findings: z.array(findingSchema) });
 export const reviewStateSchema = reviewRunSchema.extend({
   claims: z.array(observationSchema),
   draft: draftSchema.nullable(),
+  findings: z.array(findingSchema),
 });
 export type ReviewState = z.infer<typeof reviewStateSchema>;
 export const evidenceSchema = z.strictObject({

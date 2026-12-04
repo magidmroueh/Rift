@@ -223,7 +223,7 @@ test("frozen targets page from newest to oldest and v4 upgrades a populated v3 d
 
     w.store.close();
     const db = new Database(join(w.directory, "rift.sqlite"));
-    db.exec("DROP TABLE review_drafts; DROP TABLE review_claims; DROP TABLE review_runs; PRAGMA user_version=3;");
+    db.exec("DROP TABLE review_finding_citations; DROP TABLE review_findings; DROP TABLE review_drafts; DROP TABLE review_claims; DROP TABLE review_runs; PRAGMA user_version=3;");
     db.close();
     const upgraded = openStorage(w.directory);
     try {
@@ -234,4 +234,78 @@ test("frozen targets page from newest to oldest and v4 upgrades a populated v3 d
       expect(upgraded.reviews.get(run.id)?.claims.map(claim => claim.statement)).toEqual(["Modified file0 · line 1"]);
     } finally { upgraded.close(); }
   } finally { rmSync(w.directory, { recursive: true, force: true }); }
+});
+
+test("findings cite observations in their run, write atomically, collapse retries, change status and survive restart and upgrade", async () => {
+  const w = workspace();
+  let reopened: ReturnType<typeof openStorage> | undefined;
+  try {
+    const target = w.store.saveTarget(changeSet(w.repositoryId, [modified("a", [hunk("+a\n"), hunk("+b\n", 5)])]));
+    const pending = w.store.reviews.enqueue(target.id)!;
+    const path = `/${pending.id}/findings`;
+    const batch = (findings: unknown[], author = "agent") => w.send("POST", path, { author, findings });
+    const early = await batch([{ severity: "high", statement: "too soon", citations: [crypto.randomUUID()] }]);
+    expect(early.status).toBe(409);
+    expect(await early.json()).toEqual({ code: "review_pending" });
+    w.store.reviews.processNext();
+    const [a, b] = (await (await w.send("GET", "/" + pending.id)).json()).claims.map((claim: { id: string }) => claim.id) as [string, string];
+    expect((await batch([{ severity: "high", statement: "x", citations: [] }])).status).toBe(400);
+    expect((await batch([])).status).toBe(400);
+    expect((await batch([{ severity: "urgent", statement: "x", citations: [a] }])).status).toBe(400);
+    expect((await w.send("POST", path, { author: "x", findings: [{ severity: "low", statement: "x", citations: [a] }] }, {})).status).toBe(401);
+
+    const first = await batch([
+      { severity: "high", statement: "First hunk breaks the contract.", citations: [a] },
+      { severity: "medium", statement: "Second hunk needs a test.", suggestion: "Cover line 5.", citations: [a, b, a] },
+    ]);
+    expect(first.status).toBe(200);
+    const saved = await first.json();
+    expect(saved.created).toBe(2);
+    expect(saved.findings[0]).toMatchObject({ author: "agent", severity: "high", status: "open", suggestion: null, citations: [a] });
+    expect(saved.findings[1]).toMatchObject({ severity: "medium", suggestion: "Cover line 5.", citations: [a, b] });
+    const retry = await (await batch([{ severity: "high", statement: "First hunk breaks the contract.", citations: [a] }])).json();
+    expect(retry).toEqual({ created: 0, findings: [saved.findings[0]] });
+    expect((await (await batch([{ severity: "high", statement: "First hunk breaks the contract.", citations: [a] }], "me")).json()).created).toBe(1);
+
+    const second = w.store.saveTarget(changeSet(w.repositoryId, [modified("z", [hunk("+z\n")])], "2"));
+    const other = w.store.reviews.enqueue(second.id)!;
+    w.store.reviews.processNext();
+    const foreign = w.store.reviews.get(other.id)!.claims[0]!.id;
+    const rejected = await batch([
+      { severity: "low", statement: "fine", citations: [a] },
+      { severity: "low", statement: "foreign", citations: [foreign] },
+    ]);
+    expect(rejected.status).toBe(404);
+    expect(await rejected.json()).toEqual({ code: "unknown_citation" });
+    const state = await (await w.send("GET", "/" + pending.id)).json();
+    expect(state.findings.map((finding: { statement: string }) => finding.statement)).toEqual([
+      "First hunk breaks the contract.", "Second hunk needs a test.", "First hunk breaks the contract.",
+    ]);
+
+    const findingPath = `${path}/${saved.findings[1].id}`;
+    const dismissed = await w.send("PATCH", findingPath, { status: "dismissed" });
+    expect(dismissed.status).toBe(200);
+    expect(await dismissed.json()).toMatchObject({ id: saved.findings[1].id, status: "dismissed", citations: [a, b] });
+    expect((await w.send("PATCH", findingPath, { status: "gone" })).status).toBe(400);
+    expect((await w.send("PATCH", `${path}/${crypto.randomUUID()}`, { status: "open" })).status).toBe(404);
+    expect((await w.send("PATCH", `/${other.id}/findings/${saved.findings[1].id}`, { status: "open" })).status).toBe(404);
+
+    w.store.close();
+    reopened = openStorage(w.directory);
+    expect(reopened.reviews.get(pending.id)?.findings.map(finding => finding.status)).toEqual(["open", "dismissed", "open"]);
+    reopened.close();
+    reopened = undefined;
+    const db = new Database(join(w.directory, "rift.sqlite"));
+    db.exec("DROP TABLE review_finding_citations; DROP TABLE review_findings; PRAGMA user_version=4;");
+    db.close();
+    reopened = openStorage(w.directory);
+    expect(readdirSync(w.directory).filter(name => name.startsWith("backup-v4-"))).toHaveLength(1);
+    expect(reopened.reviews.get(pending.id)).toMatchObject({ state: "ready", findings: [], draft: null });
+    expect(reopened.reviews.get(pending.id)?.claims).toHaveLength(2);
+    expect(reopened.reviews.addFindings(pending.id, "agent", [{ severity: "note", statement: "after upgrade", suggestion: null, citations: [a] }]))
+      .toMatchObject({ status: 200, created: 1 });
+  } finally {
+    reopened?.close();
+    rmSync(w.directory, { recursive: true, force: true });
+  }
 });

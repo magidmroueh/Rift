@@ -25,7 +25,7 @@ Run `rift review --staged` to review the index or `rift review --worktree` to re
 
 ## Coding agents
 
-Run `claude mcp add rift -- bun /absolute/path/to/Rift/apps/cli/src/index.ts mcp` once to give Claude Code the Rift tools. The agent can then start a review of a checkout, read every retained hunk, resolve a citation and list earlier reviews without running Git itself. The daemon starts on demand. See [agent access](docs/agent-access.md).
+Run `claude mcp add rift -- bun /absolute/path/to/Rift/apps/cli/src/index.ts mcp` once to give Claude Code the Rift tools. The agent can then start a review of a checkout, read every retained hunk, record findings against the hunks it cites, and list earlier reviews without running Git itself. Findings appear in the browser beside their evidence, where you can resolve or dismiss them. The daemon starts on demand. See [agent access](docs/agent-access.md).
 
 ## Offline browser review
 

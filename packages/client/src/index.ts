@@ -1,8 +1,13 @@
 import {
   type Discovery,
   type CaptureRequest, captureSchema, frozenSchema, targetIdSchema,
+  type AddFindingsInput,
+  addFindingsSchema,
   evidenceListSchema,
   evidenceSchema,
+  type FindingStatus,
+  findingSchema,
+  findingsResultSchema,
   healthProofSchema,
   handshakeMessage,
   registerRepoSchema,
@@ -128,6 +133,17 @@ export async function getReviewEvidence(port: number, token: string, reviewId: s
 export async function getEvidence(port: number, token: string, reviewId: string, citationId: string) {
   return evidenceSchema.parse(await reviewRequest(port, token,
     `/${targetIdSchema.parse(reviewId)}/evidence/${targetIdSchema.parse(citationId)}`, "Reading the citation failed"));
+}
+
+export async function addFindings(port: number, token: string, reviewId: string, input: AddFindingsInput) {
+  return findingsResultSchema.parse(await reviewRequest(port, token, `/${targetIdSchema.parse(reviewId)}/findings`,
+    "Recording findings failed", { method: "POST", body: JSON.stringify(addFindingsSchema.parse(input)) }));
+}
+
+export async function updateFinding(port: number, token: string, reviewId: string, findingId: string, status: FindingStatus) {
+  return findingSchema.parse(await reviewRequest(port, token,
+    `/${targetIdSchema.parse(reviewId)}/findings/${targetIdSchema.parse(findingId)}`, "Updating the finding failed",
+    { method: "PATCH", body: JSON.stringify({ status }) }));
 }
 
 export async function listTargets(port: number, token: string, filter: { before?: string; repository?: string } = {}) {

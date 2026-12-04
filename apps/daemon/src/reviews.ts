@@ -1,4 +1,4 @@
-import { draftEditSchema, startReviewSchema, targetIdSchema } from "@rift/contracts";
+import { addFindingsSchema, draftEditSchema, startReviewSchema, targetIdSchema, updateFindingSchema } from "@rift/contracts";
 import type { openStorage } from "@rift/storage";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -50,6 +50,20 @@ export function reviewApi(reviews: ReturnType<typeof openStorage>["reviews"],
     if (!edit.success) return c.json({code:"invalid_draft"},400);
     const { status, ...body } = reviews.saveDraft(c.req.param("id"),edit.data);
     return c.json(body,status);
+  });
+  api.post("/:id/findings",bodyLimit({maxSize:512 * 1024}),async c => {
+    const input = addFindingsSchema.safeParse(await c.req.json().catch(() => null));
+    if (!input.success) return c.json({code:"invalid_findings"},400);
+    const { status, ...body } = reviews.addFindings(c.req.param("id"),input.data.author,input.data.findings);
+    return c.json(body,status);
+  });
+  api.patch("/:id/findings/:finding",bodyLimit({maxSize:1024}),async c => {
+    const finding = targetIdSchema.safeParse(c.req.param("finding"));
+    if (!finding.success) return c.json({code:"invalid_finding"},400);
+    const input = updateFindingSchema.safeParse(await c.req.json().catch(() => null));
+    if (!input.success) return c.json({code:"invalid_status"},400);
+    const result = reviews.updateFinding(c.req.param("id"),finding.data,input.data.status);
+    return result ? c.json(result) : c.json({code:"unknown_finding"},404);
   });
   api.onError((_error,c) => c.json({code:"review_unavailable"},500));
   return api;
