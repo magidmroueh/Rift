@@ -38,6 +38,21 @@ test("the skill and its brief agree with what the collector actually emits", () 
   for (const flag of skill.matchAll(/--([a-z]+)\s/g)) expect(script).toContain(flag[1]!);
 });
 
+test("the documented command resolves the script wherever the skill is installed", () => {
+  // The skill can live in the project or in the user's home. A command hardcoding one of those
+  // fails silently in the other, which is how it shipped.
+  const readme = readFileSync(join(dir, "README.md"), "utf8");
+  for (const text of [skill, readme]) {
+    const command = /RIFT=\$\(ls ([^)]+)\)/.exec(text);
+    expect(command).not.toBeNull();
+    expect(command![1]).toContain(".claude/skills/rift-review/scripts/collect.ts");
+    expect(command![1]).toContain("~/.claude/skills/rift-review/scripts/collect.ts");
+    expect(text).toContain('bun "$RIFT"');
+  }
+  // No instruction may hardcode the project path as the script to run.
+  expect(skill + readme).not.toMatch(/bun \.claude\/skills/);
+});
+
 test("the brief holds the rules that make this a decision record, not a diff review", () => {
   expect(brief).toContain("not a list of problems");
   for (const rule of ["A decision is one thing that was decided", "Not one per file, not one per hunk"]) {

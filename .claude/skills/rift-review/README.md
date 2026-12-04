@@ -6,18 +6,29 @@ A diff tells you what the characters became. When an agent writes most of the co
 
 ## Install
 
-Copy `rift-review/` into `.claude/skills/` in your repository, or into `~/.claude/skills/` to have it everywhere. It needs `bun` and `git` on the PATH, and nothing else: no daemon, no database, no server, no API key.
+For one project, copy `rift-review/` into that repository's `.claude/skills/`. For every project, copy it into `~/.claude/skills/` instead:
+
+```sh
+mkdir -p ~/.claude/skills
+cp -R /path/to/Rift/.claude/skills/rift-review ~/.claude/skills/
+```
+
+Either way, say **review this** in Claude Code from the project you want reviewed. It needs `bun` and `git` on the PATH, and nothing else: no daemon, no database, no server, no API key.
 
 ## Use
 
 Say "review this" in Claude Code. Or run the collector directly to see what it feeds the reviewer:
 
 ```sh
-bun .claude/skills/rift-review/scripts/collect.ts --kind worktree --dir .
-bun .claude/skills/rift-review/scripts/collect.ts --kind staged
-bun .claude/skills/rift-review/scripts/collect.ts --kind commit --rev HEAD
-bun .claude/skills/rift-review/scripts/collect.ts --kind compare --base main --head HEAD
+RIFT=$(ls .claude/skills/rift-review/scripts/collect.ts ~/.claude/skills/rift-review/scripts/collect.ts 2>/dev/null | head -1)
+
+bun "$RIFT" --kind worktree --dir .
+bun "$RIFT" --kind staged
+bun "$RIFT" --kind commit --rev HEAD
+bun "$RIFT" --kind compare --base main --head HEAD
 ```
+
+That resolves the script whether the skill sits in the project or in your home directory.
 
 The record is written to `.rift/reviews/<branch>.md`. Add `.rift/` to `.gitignore`, or commit the record alongside the change to put the why in your history.
 
