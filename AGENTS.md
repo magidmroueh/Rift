@@ -14,4 +14,11 @@ Validate what you read from transcripts and diffs rather than trusting their sha
 
 Behaviour is checked by the eval suite in `evals/`, not only by unit tests. A change to the agent in `agents/rift-reviewer.md` or to the dispatcher changes what the reviewer does, and the unit tests cannot see that. Run `claude plugin eval . --scaffold --allow-tools Bash Write Edit` and read the no-plugin arm: a case that scores the same without the plugin is not measuring anything.
 
+Bump `version` in `.claude-plugin/plugin.json` in the same change that alters anything the
+plugin ships. The installer caches by version under `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/`,
+so a release that changes files without changing the version silently does nothing: `claude
+plugin update` reports success, records the new commit sha, and leaves the old files in place.
+There is no `--force`. Tag the release with `claude plugin tag`, which checks that plugin.json
+and the marketplace entry agree.
+
 Prefer deleting over adding. The whole reviewer is a few hundred lines; it stopped being useful the last time it grew past that.
