@@ -12,19 +12,34 @@ record itself. No commits. If a fix is obvious, say so in the decision's note.
 
 ## 1. Read the material
 
-Run the collector. It prints JSON to stdout and writes nothing:
+Run the collector. It reads git and your session transcripts, and writes nothing into the
+code under review:
 
 ```sh
-RIFT=$(ls "${CLAUDE_PLUGIN_ROOT:-/nonexistent}/skills/rift-review/scripts/collect.ts" \
-          skills/rift-review/scripts/collect.ts \
-          .claude/skills/rift-review/scripts/collect.ts \
-          ~/.claude/skills/rift-review/scripts/collect.ts 2>/dev/null | head -1)
+SCRIPTS=$(dirname "$(ls "${CLAUDE_PLUGIN_ROOT:-/nonexistent}/skills/decision-record/scripts/collect.ts" \
+          skills/decision-record/scripts/collect.ts \
+          .claude/skills/decision-record/scripts/collect.ts \
+          ~/.claude/skills/decision-record/scripts/collect.ts 2>/dev/null | head -1)")
 RUNTIME=$(command -v bun || command -v node)
-"$RUNTIME" "$RIFT" --kind <worktree|staged|commit|compare> --dir <checkout>
+BRANCH=$(git -C <checkout> rev-parse --abbrev-ref HEAD | tr / -)
+REVIEW="<checkout>/.rift/reviews/$BRANCH/$(date -u +%Y%m%dT%H%M%SZ)"
+
+mkdir -p "$REVIEW"
+"$RUNTIME" "$SCRIPTS/collect.ts" --kind <worktree|staged|commit|compare> --dir <checkout> \
+  > "$REVIEW/collect.json"
 ```
 
+Keep `$SCRIPTS`, `$RUNTIME` and `$REVIEW`; step 4 needs all three. The collector output is
+saved rather than piped because the renderer reads it back for the hunk text, so the diff is
+never retyped by you and cannot be mangled.
+
+Each review gets its own timestamped directory. Never write over an earlier one. A second run
+is a second opinion, not a correction: the two can disagree, and a finding the earlier run made
+and this one missed is exactly the thing a reader needs to still be able to look up.
+
 The session that started you says which `--kind` to use, and passes `--rev`, or `--base` and
-`--head`, when the kind needs them. Then read the hunks and the turns together. Neither alone is enough: the hunks say what changed, the turns say why.
+`--head`, when the kind needs them. Read that file: it is the whole evidence base. Read the
+hunks and the turns together. Neither alone is enough: the hunks say what changed, the turns say why.
 
 **If the collector does not run, stop.** Say what failed and why, write no record, and return. Do not reconstruct the change by some other route: not `git` by hand, not by reading `.git` directly, not by diffing the files yourself. Those routes recover the hunks and nothing else, and a record assembled from them still carries the tally, the authorship and the "no recorded reason" lines, which were never actually checked against anything. A reader cannot tell that record from a real one. Producing it is the exact failure this skill exists to prevent, and it is worse than returning nothing.
 
@@ -64,39 +79,47 @@ Look especially for: code that goes further than the reason given, a stated reas
 
 ## 4. Write the record
 
-Write `.rift/reviews/<branch>.md`, creating the directory if needed. Use this shape:
+You write the judgement as JSON. A script renders the page, so you never write HTML and never
+retype a diff.
 
-```markdown
-# <branch>
+Write `$REVIEW/decisions.json`:
 
-<one sentence on what this change decides>
-
-<n> decisions · <n> yours · <n> the agent's · <n> with no reason · <n> where the code diverges
-
----
-
-## 1. <title>
-
-**Who** you · **Code** matches
-
-| Before | After |
-| --- | --- |
-| <behaviour before> | <behaviour now> |
-
-**Why** <reason, and where it came from>
-
-<note, when the code diverges or something needs checking>
-
-<details><summary>src/auth.ts lines 12-24</summary>
-
-```diff
-<the hunk text>
+```json
+{
+  "title": "Short name for this change",
+  "summary": "One sentence on what this change decides.",
+  "decisions": [
+    {
+      "title": "The decision as a choice someone made",
+      "actor": "you | agent | unknown",
+      "reason": "Quoted or tightly paraphrased, or null when nothing explains it",
+      "reasonSource": "prompt | agent | commit | none",
+      "before": "The behaviour before, in plain words",
+      "after": "The behaviour now, in plain words",
+      "implementation": "matches | diverges | unclear",
+      "note": "Only when the code diverges or something needs checking, else null",
+      "hunks": ["h3", "h7"]
+    }
+  ]
+}
 ```
 
-</details>
+Every hunk id in the collector output must appear under exactly one decision. `unexplained` is
+filled in from the collector unless you set it yourself.
+
+Then render the page:
+
+```sh
+"$RUNTIME" "$SCRIPTS/render.ts" \
+  --collect   "$REVIEW/collect.json" \
+  --decisions "$REVIEW/decisions.json" \
+  --out       "$REVIEW/record.html"
 ```
 
-Repeat per decision. End with any files the record does not explain.
+The HTML is the deliverable a person reads. Leave the two JSON files beside it: they are the
+evidence and the judgement, and the page can be rendered again from them without a second
+review. If `.rift/reviews/$BRANCH/` already holds earlier runs, say so in your report and give
+the path, so a reader can compare.
 
 ## 5. Report back
 
@@ -110,7 +133,7 @@ N decisions · N yours · N the agent's · N with no reason · N where the code 
 Worth your attention:
 - <decision title> — <why a person must look>
 
-Record: .rift/reviews/<branch>.md
+Record: .rift/reviews/<branch>/<timestamp>/record.html
 ```
 
 Never put hunk text or a diff in the report. It goes in the record file, not the conversation.

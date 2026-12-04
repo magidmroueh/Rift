@@ -35,23 +35,28 @@ no server, no API key, no build step.
 Say "review this" in Claude Code. Or run the collector directly to see what it feeds the reviewer:
 
 ```sh
-RIFT=$(ls "${CLAUDE_PLUGIN_ROOT:-/nonexistent}/skills/rift-review/scripts/collect.ts" \
-          skills/rift-review/scripts/collect.ts \
-          .claude/skills/rift-review/scripts/collect.ts \
-          ~/.claude/skills/rift-review/scripts/collect.ts 2>/dev/null | head -1)
+SCRIPTS=$(dirname "$(ls "${CLAUDE_PLUGIN_ROOT:-/nonexistent}/skills/decision-record/scripts/collect.ts" \
+          skills/decision-record/scripts/collect.ts \
+          .claude/skills/decision-record/scripts/collect.ts \
+          ~/.claude/skills/decision-record/scripts/collect.ts 2>/dev/null | head -1)")
 RUNTIME=$(command -v bun || command -v node)
 
-"$RUNTIME" "$RIFT" --kind worktree --dir .
-"$RUNTIME" "$RIFT" --kind staged
-"$RUNTIME" "$RIFT" --kind commit --rev HEAD
-"$RUNTIME" "$RIFT" --kind compare --base main --head HEAD
+"$RUNTIME" "$SCRIPTS/collect.ts" --kind worktree --dir .
+"$RUNTIME" "$SCRIPTS/collect.ts" --kind staged
+"$RUNTIME" "$SCRIPTS/collect.ts" --kind commit --rev HEAD
+"$RUNTIME" "$SCRIPTS/collect.ts" --kind compare --base main --head HEAD
 ```
 
-That resolves the script whether the skill sits in the project or in your home directory, and runs
-it under whichever runtime you have. The collector is TypeScript with no build step: Bun runs it
+That resolves the scripts whether the skill sits in the project or in your home directory, and
+runs them under whichever runtime you have. `render.ts` beside it turns a collector dump and a
+decisions file into the HTML page. The collector is TypeScript with no build step: Bun runs it
 directly, and Node 22.18 and later strip the types natively.
 
-The record is written to `.rift/reviews/<branch>.md`. Add `.rift/` to `.gitignore`, or commit the record alongside the change to put the why in your history.
+The record is written to `.rift/reviews/<branch>/<timestamp>/record.html`, which you open in a
+browser. The evidence and the judgement sit beside it as JSON, so the page can be rendered
+again without a second review, and each run gets its own directory so nothing is written over.
+Add `.rift/` to `.gitignore`, or commit a record alongside the change to put the why in your
+history.
 
 ## What the record contains
 

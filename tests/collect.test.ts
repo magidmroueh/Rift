@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const script = join(import.meta.dir, "..", "skills", "rift-review", "scripts", "collect.ts");
+const script = join(import.meta.dir, "..", "skills", "decision-record", "scripts", "collect.ts");
 
 function repo() {
   const root = mkdtempSync(join(tmpdir(), "rift-skill-"));
@@ -51,8 +51,13 @@ test("the collector reports hunks per file and withholds only credential values"
     // Naming a credential keeps the code readable; a credential value does not.
     expect(byPath.get("auth.ts").hunks[0].omitted).toBeNull();
     expect(byPath.get("auth.ts").hunks[0].text).toContain("password: string");
-    expect(byPath.get("keys.ts").hunks[0].omitted).toBe("credential");
-    expect(byPath.get("keys.ts").hunks[0].text).not.toContain("sk-abcdefghijklmnopqrstu");
+    // The secret goes; the line around it stays, so the reviewer can still judge the code.
+    // Blanking the hunk used to take unrelated code out of the review with it.
+    const keys = byPath.get("keys.ts").hunks[0];
+    expect(keys.omitted).toBe("credential value");
+    expect(keys.text).not.toContain("sk-abcdefghijklmnopqrstu");
+    expect(keys.text).toContain("export const apiKey");
+    expect(keys.text).toContain("redacted");
     expect(byPath.get(".env").omitted).toBe("sensitive path");
     expect(JSON.stringify(out)).not.toContain("abc123def456");
     expect(out.warnings.join(" ")).toContain("No transcript matched");
@@ -102,7 +107,7 @@ test("turns keep each edit's own reason, count shell edits and skip subagent wor
   } finally { r.close(); }
 });
 
-import { shellWrites } from "../skills/rift-review/scripts/collect";
+import { shellWrites } from "../skills/decision-record/scripts/collect";
 
 const changed = new Set(["src/auth.ts", "src/store.ts", "tests/auth.test.ts"]);
 

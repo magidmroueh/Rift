@@ -2,12 +2,14 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const dir = "skills/rift-review";
+const dir = "skills/decision-record";
 const skill = readFileSync(join(dir, "SKILL.md"), "utf8");
 // The brief now lives in the agent the plugin ships, so it is one file, not two.
 const agentPath = "agents/rift-reviewer.md";
 const brief = readFileSync(agentPath, "utf8");
 const script = readFileSync(join(dir, "scripts/collect.ts"), "utf8");
+const renderer = readFileSync(join(dir, "scripts/render.ts"), "utf8");
+const command = readFileSync("commands/rift-review.md", "utf8");
 
 test("the skill declares the frontmatter Claude Code loads it by", () => {
   const frontmatter = /^---\n([\s\S]*?)\n---\n/.exec(skill);
@@ -16,14 +18,55 @@ test("the skill declares the frontmatter Claude Code loads it by", () => {
     const at = line.indexOf(":");
     return [line.slice(0, at).trim(), line.slice(at + 1).trim()] as const;
   }));
-  expect(fields.get("name")).toBe("rift-review");
+  expect(fields.get("name")).toBe("decision-record");
   // The description is all the model sees when deciding whether to load the skill.
   for (const trigger of ["review", "decision", "staged", "commit"]) {
     expect(fields.get("description")).toContain(trigger);
   }
   expect(existsSync(agentPath)).toBe(true);
   expect(existsSync(join(dir, "scripts/collect.ts"))).toBe(true);
+  expect(existsSync(join(dir, "scripts/render.ts"))).toBe(true);
   expect(existsSync(join(dir, "README.md"))).toBe(true);
+});
+
+test("the plugin ships a command, so the user types one plain thing", () => {
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(command);
+  expect(front).not.toBeNull();
+  expect(front![1]).toContain("description:");
+  // The command is the front door and only delegates; the judgement stays in the skill and
+  // the agent, so there is one copy of it rather than three that drift.
+  expect(command).toContain("rift-review");
+  expect(command).toContain("Skill tool");
+  expect(command.length).toBeLessThan(1200);
+});
+
+test("the record is an HTML page the reviewer never hand-writes", () => {
+  // Markdown was unreadable for this: a tally, a before and after per decision, and a diff
+  // under each one. The agent writes JSON and a script renders the page, so the diff is
+  // never retyped by a model and the styling cannot drift between reviews.
+  expect(brief).toContain("decisions.json");
+  expect(brief).toContain("render.ts");
+  expect(brief).toContain(".html");
+  expect(brief).not.toMatch(/reviews\/\$?\{?BRANCH\}?\.md|reviews\/<branch>\.md/);
+  expect(skill).toContain(".rift/reviews/<branch>/<timestamp>/record.html");
+  // The four tabs the page is built around.
+  for (const tab of ["states", "you", "agent", "diff"]) {
+    expect(renderer).toContain(`"${tab}"`);
+  }
+  // No network and no dependencies, same rule as the collector.
+  const imports = [...renderer.matchAll(/from "([^"]+)"/g)].map((m) => m[1]!);
+  expect(imports.every((name) => name.startsWith("node:"))).toBe(true);
+});
+
+test("a second review never writes over the first", () => {
+  // Reported from a real run: the second review clobbered the first, and a finding the earlier
+  // run had made was simply gone. Two runs can disagree, and the one that found something the
+  // other missed is the one a reader needs to be able to look up.
+  expect(brief).toContain("Never write over an earlier one");
+  expect(brief).toMatch(/date -u \+%Y%m%dT%H%M%SZ/);
+  expect(brief).toContain("$REVIEW/collect.json");
+  expect(brief).toContain("$REVIEW/decisions.json");
+  expect(brief).toContain("$REVIEW/record.html");
 });
 
 test("the plugin ships the reviewer as a named agent", () => {
@@ -67,18 +110,18 @@ test("the documented command resolves the script wherever the skill is installed
   // The skill can live in the project or in the user's home. A command hardcoding one of those
   // fails silently in the other, which is how it shipped.
   const readme = readFileSync(join(dir, "README.md"), "utf8");
-  for (const text of [skill, readme]) {
-    const command = /RIFT=\$\(ls ([^)]+)\)/.exec(text);
-    expect(command).not.toBeNull();
-    expect(command![1]).toContain(".claude/skills/rift-review/scripts/collect.ts");
-    expect(command![1]).toContain("~/.claude/skills/rift-review/scripts/collect.ts");
+  for (const text of [brief, readme]) {
+    const resolve = /SCRIPTS=\$\(dirname "\$\(ls ([\s\S]+?)\)"\)/.exec(text);
+    expect(resolve).not.toBeNull();
+    expect(resolve![1]).toContain(".claude/skills/decision-record/scripts/collect.ts");
+    expect(resolve![1]).toContain("~/.claude/skills/decision-record/scripts/collect.ts");
     // Either runtime will do, so the command must pick one rather than assume bun is present.
     expect(text).toContain("command -v bun || command -v node");
-    expect(text).toContain('"$RUNTIME" "$RIFT"');
+    expect(text).toContain('"$RUNTIME" "$SCRIPTS/collect.ts"');
   }
   // No instruction may hardcode one install location as the script to run.
-  expect(skill + readme).not.toMatch(/(?:bun|node) \.claude\/skills/);
-  expect(skill + readme).not.toMatch(/(?:bun|node) skills\//);
+  expect(brief + readme).not.toMatch(/(?:bun|node) \.claude\/skills/);
+  expect(brief + readme).not.toMatch(/(?:bun|node) skills\//);
 });
 
 test("both READMEs give the standard install, plus one an agent can run", () => {
@@ -111,9 +154,9 @@ test("the repository publishes the skill as a plugin", () => {
   expect(market.plugins[0].source).toBe("./");
   expect(market.owner.name).toBeTruthy();
   // A plugin loads skills from skills/<name>/, never from .claude/skills.
-  expect(existsSync("skills/rift-review/SKILL.md")).toBe(true);
+  expect(existsSync("skills/decision-record/SKILL.md")).toBe(true);
   // The documented command must also resolve the plugin install, which the other two cannot.
-  expect(skill).toContain("CLAUDE_PLUGIN_ROOT");
+  expect(brief).toContain("CLAUDE_PLUGIN_ROOT");
   expect(readFileSync(join(dir, "README.md"), "utf8")).toContain("/plugin install rift-review@" + market.name);
 });
 
@@ -132,7 +175,7 @@ test("the brief holds the rules that make this a decision record, not a diff rev
   // The implementation is judged separately from the decision.
   for (const verdict of ["matches", "diverges", "unclear"]) expect(brief).toContain(verdict);
   expect(brief).toContain("Never put hunk text or a diff in the report");
-  expect(skill).toContain("subagent");
+  expect(skill).toContain("rift-reviewer");
 });
 
 test("a reviewer that cannot run the collector stops instead of improvising", () => {

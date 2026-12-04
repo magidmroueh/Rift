@@ -22,7 +22,7 @@ claude plugin marketplace add magidmroueh/Rift
 claude plugin install rift-review@rift
 ```
 
-Or skip the plugin entirely and copy `skills/rift-review/` into a project's `.claude/skills/`,
+Or skip the plugin entirely and copy `skills/decision-record/` into a project's `.claude/skills/`,
 or into `~/.claude/skills/` to have it everywhere.
 
 It needs `git` on the PATH, plus either `bun` or Node 22.18 or later. The collector is
@@ -33,7 +33,11 @@ natively. Nothing else is required.
 
 Say **review this** in Claude Code. It picks the working tree by default; say staged, a commit, or a branch and it uses that instead.
 
-The record lands in `.rift/reviews/<branch>.md`. Add `.rift/` to `.gitignore`, or commit the record alongside the change to put the why into your history.
+The record lands in `.rift/reviews/<branch>/<timestamp>/record.html`. Open it in a browser.
+Beside it sit the collected evidence and the judgement as JSON, so the page can be rendered
+again without a second review. Every run gets its own directory, so an earlier review is never
+written over and two runs can be compared. `.rift/` is in `.gitignore` here; commit a record
+alongside the change instead if you want the why in your history.
 
 To see what the reviewer is handed, run the collector yourself:
 
@@ -44,7 +48,7 @@ bun run review --kind commit --rev HEAD
 bun run review --kind compare --base main --head HEAD
 ```
 
-From an installed copy, point either runtime straight at the script. `skills/rift-review/README.md` has the one-liner that resolves it wherever it is installed.
+From an installed copy, point either runtime straight at the script. `skills/decision-record/README.md` has the one-liner that resolves it wherever it is installed.
 
 It prints JSON and writes nothing.
 
