@@ -23,6 +23,10 @@ Run `rift review --commit HEAD` or `rift review --base main --head topic` inside
 
 Run `rift review --staged` to review the index or `rift review --worktree` to review the working files relative to HEAD, with no commit required. Add `--include-untracked` to the latter to include nonignored untracked paths. Rift snapshots the selected changes so the evidence stays fixed while you keep editing. Use `--print-url` to get the link without launching a browser, or `--json` to print the retained comparison and review run. See [mutable comparisons](docs/mutable-comparisons.md).
 
+## Coding agents
+
+Run `claude mcp add rift -- bun /absolute/path/to/Rift/apps/cli/src/index.ts mcp` once to give Claude Code the Rift tools. The agent can then start a review of a checkout, read every retained hunk, resolve a citation and list earlier reviews without running Git itself. The daemon starts on demand. See [agent access](docs/agent-access.md).
+
 ## Offline browser review
 
 Each `rift review` command lands in the browser review. Select an observation to inspect its retained hunk or omission, optionally cite it, and save a local draft. Run `rift open` for the list of reviews and `rift open <review-id>` to return to one after restarting the daemon. [Offline review workflow](docs/offline-review.md)

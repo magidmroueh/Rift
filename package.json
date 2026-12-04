@@ -14,8 +14,9 @@
     "test:e2e": "playwright test"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@playwright/test": "1.58.2",
     "@types/bun": "1.4.4",
-    "typescript": "5.9.3",
-    "@playwright/test": "1.58.2"
+    "typescript": "5.9.3"
   }
 }

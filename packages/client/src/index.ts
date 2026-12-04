@@ -1,12 +1,42 @@
 import {
   type Discovery,
   type CaptureRequest, captureSchema, frozenSchema, targetIdSchema,
+  evidenceListSchema,
+  evidenceSchema,
   healthProofSchema,
   handshakeMessage,
   registerRepoSchema,
   registrationSchema,
   reviewRunSchema,
+  reviewStateSchema,
+  targetPageSchema,
 } from "@rift/contracts";
+
+export class RiftError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+    this.name = "RiftError";
+  }
+}
+
+async function failureCode(response: Response) {
+  const result = await response.json().catch(() => null);
+  return result && typeof result.code === "string" ? result.code : `http_${response.status}`;
+}
+
+async function reviewRequest(port: number, token: string, path: string, failure: string, init: RequestInit = {}) {
+  const response = await fetch(`http://127.0.0.1:${port}/api/v1/reviews${path}`, {
+    ...init,
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...init.headers },
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    const code = await failureCode(response);
+    throw new RiftError(code, `${failure} (${code}).`);
+  }
+  return response.json();
+}
 
 export async function daemonIsReady(discovery: Discovery, token: string) {
   try {
@@ -56,10 +86,10 @@ export async function registerRepo(directory: string, port: number, token: strin
     redirect: "error",
     signal: AbortSignal.timeout(10_000),
   });
-  if (response.status === 422) throw new Error("Could not find a Git repository at that path.");
+  if (response.status === 422) throw new RiftError("repository_unavailable", "Could not find a Git repository at that path.");
   if (response.status === 404)
-    throw new Error("The running daemon does not support registration. Run rift daemon stop and retry.");
-  if (!response.ok) throw new Error(`Repository registration failed (HTTP ${response.status}).`);
+    throw new RiftError("unsupported_daemon", "The running daemon does not support registration. Run rift daemon stop and retry.");
+  if (!response.ok) throw new RiftError(`http_${response.status}`, `Repository registration failed (HTTP ${response.status}).`);
   return registrationSchema.parse(await response.json());
 }
 
@@ -74,25 +104,36 @@ export async function comparisonRequest(port: number, token: string, target: str
     signal: AbortSignal.timeout(60_000),
   });
   if (!response.ok) {
-    const result = await response.json().catch(() => null);
-    const code = result && typeof result.code === "string" ? result.code : `HTTP ${response.status}`;
-    throw new Error(`Comparison failed (${code}).`);
+    const code = await failureCode(response);
+    throw new RiftError(code, `Comparison failed (${code}).`);
   }
   return frozenSchema.parse(await response.json());
 }
 
 export async function startReview(port: number, token: string, targetId: string) {
-  const response = await fetch(`http://127.0.0.1:${port}/api/v1/reviews`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ targetId: targetIdSchema.parse(targetId) }),
-    redirect: "error",
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) {
-    const result = await response.json().catch(() => null);
-    const code = result && typeof result.code === "string" ? result.code : `HTTP ${response.status}`;
-    throw new Error(`Starting the review failed (${code}).`);
-  }
-  return reviewRunSchema.parse(await response.json());
+  return reviewRunSchema.parse(await reviewRequest(port, token, "", "Starting the review failed", {
+    method: "POST", body: JSON.stringify({ targetId: targetIdSchema.parse(targetId) }),
+  }));
+}
+
+export async function getReview(port: number, token: string, reviewId: string) {
+  return reviewStateSchema.parse(await reviewRequest(port, token, `/${targetIdSchema.parse(reviewId)}`, "Reading the review failed"));
+}
+
+export async function getReviewEvidence(port: number, token: string, reviewId: string) {
+  return evidenceListSchema.parse(
+    await reviewRequest(port, token, `/${targetIdSchema.parse(reviewId)}/evidence`, "Reading the retained evidence failed"));
+}
+
+export async function getEvidence(port: number, token: string, reviewId: string, citationId: string) {
+  return evidenceSchema.parse(await reviewRequest(port, token,
+    `/${targetIdSchema.parse(reviewId)}/evidence/${targetIdSchema.parse(citationId)}`, "Reading the citation failed"));
+}
+
+export async function listTargets(port: number, token: string, filter: { before?: string; repository?: string } = {}) {
+  const query = new URLSearchParams();
+  if (filter.before) query.set("before", targetIdSchema.parse(filter.before));
+  if (filter.repository) query.set("repository", targetIdSchema.parse(filter.repository));
+  const suffix = query.size ? `?${query}` : "";
+  return targetPageSchema.parse(await reviewRequest(port, token, `/targets${suffix}`, "Listing reviews failed"));
 }

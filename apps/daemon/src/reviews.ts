@@ -13,8 +13,10 @@ export function reviewApi(reviews: ReturnType<typeof openStorage>["reviews"],
   });
   api.get("/targets", c => {
     const before = c.req.query("before");
+    const repository = c.req.query("repository");
     if (before !== undefined && !targetIdSchema.safeParse(before).success) return c.json({code:"invalid_cursor"},400);
-    const page = reviews.targets(before);
+    if (repository !== undefined && !targetIdSchema.safeParse(repository).success) return c.json({code:"invalid_repository"},400);
+    const page = reviews.targets(before, repository);
     return page ? c.json(page) : c.json({code:"invalid_cursor"},400);
   });
   api.post("/", bodyLimit({maxSize:1024}), async c => {
@@ -32,6 +34,10 @@ export function reviewApi(reviews: ReturnType<typeof openStorage>["reviews"],
   api.get("/:id", c => {
     const run = reviews.get(c.req.param("id"));
     return run ? c.json(run) : c.json({code:"unknown_review"},404);
+  });
+  api.get("/:id/evidence", c => {
+    const list = reviews.evidenceAll(c.req.param("id"));
+    return list ? c.json(list) : c.json({code:"unknown_review"},404);
   });
   api.get("/:id/evidence/:citation", c => {
     const id = targetIdSchema.safeParse(c.req.param("citation"));

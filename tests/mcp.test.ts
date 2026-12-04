@@ -1,0 +1,104 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { daemonFixture } from "./daemon-fixture";
+
+function fixtureGit(cwd: string) {
+  return (...args: string[]) => {
+    const proc = Bun.spawnSync(
+      ["git", "-c", "user.name=Rift", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args],
+      { cwd, env: { PATH: "/usr/bin:/bin", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } },
+    );
+    if (proc.exitCode) throw new Error(proc.stderr.toString());
+    return proc.stdout.toString().trim();
+  };
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: tool payloads are checked field by field
+type Payload = any;
+
+test("the MCP server starts, reads and lists reviews of a checkout, names capture failures and restarts the daemon on demand", async () => {
+  const fixture = await daemonFixture();
+  const root = mkdtempSync(join(tmpdir(), "rift-mcp-"));
+  const client = new Client({ name: "rift-test", version: "0.0.0" });
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name, arguments: args });
+    const content = result.content as { type: string; text: string }[];
+    return {
+      error: result.isError === true ? (JSON.parse(content[0]!.text) as { code: string; message: string }) : null,
+      data: result.structuredContent as Payload,
+      text: content[0]!.text,
+    };
+  };
+  try {
+    const git = fixtureGit(root);
+    git("init", "-q");
+    writeFileSync(join(root, "a"), "base\n");
+    git("add", "a");
+    git("commit", "-qm", "base");
+    writeFileSync(join(root, "a"), "working\n");
+    await client.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: ["apps/cli/src/index.ts", "mcp"],
+      env: { ...process.env, RIFT_DATA_DIR: fixture.directory } as Record<string, string>,
+      stderr: "pipe",
+    }));
+    const tools = await client.listTools();
+    expect(tools.tools.map((tool) => tool.name).sort()).toEqual(["get_evidence", "get_review", "list_reviews", "start_review"]);
+
+    const started = await call("start_review", { directory: root, kind: "worktree" });
+    expect(started.error).toBeNull();
+    expect(started.data.review.state).toBe("ready");
+    expect(started.data.target).toMatchObject({ mode: "worktree", files: 1, includeUntracked: false });
+    expect(started.data.observations).toHaveLength(1);
+    expect(started.data.observations[0]).toMatchObject({ statement: "Modified a · line 1", path: "a", omission: null });
+    expect(started.data.observations[0].hunk.text).toContain("+working");
+    expect(JSON.parse(started.text)).toEqual(started.data);
+    expect(started.data.reopen).toBe(`rift open ${started.data.review.id}`);
+
+    const again = await call("get_review", { reviewId: started.data.review.id });
+    expect(again.data).toEqual(started.data);
+    const repeated = await call("start_review", { directory: root, kind: "worktree" });
+    expect(repeated.data.review.id).toBe(started.data.review.id);
+
+    const citation = started.data.observations[0].id as string;
+    const evidence = await call("get_evidence", { reviewId: started.data.review.id, citationId: citation });
+    expect(evidence.data).toMatchObject({ citationId: citation, path: "a" });
+    expect(evidence.data.hunk.text).toContain("+working");
+    const foreign = await call("get_evidence", { reviewId: started.data.review.id, citationId: crypto.randomUUID() });
+    expect(foreign.error?.code).toBe("unknown_citation");
+
+    const listed = await call("list_reviews", { directory: root });
+    expect(listed.data.reviews).toEqual([{
+      reviewId: started.data.review.id, targetId: started.data.review.targetId, mode: "worktree",
+      createdAt: expect.stringMatching(/^\d{4}-/),
+    }]);
+    expect(listed.data).toMatchObject({ retainedWithoutReview: 0, next: null });
+
+    expect((await call("start_review", { directory: root, kind: "commit", revision: "no-such-ref" })).error?.code).toBe("unknown_revision");
+    expect((await call("start_review", { directory: root, kind: "commit" })).error?.code).toBe("invalid_target");
+    expect((await call("start_review", { directory: root, kind: "compare", base: "HEAD" })).error?.code).toBe("invalid_target");
+    expect((await call("start_review", { directory: join(root, "missing"), kind: "staged" })).error?.code).toBe("repository_unavailable");
+    expect((await call("get_review", { reviewId: crypto.randomUUID() })).error?.code).toBe("unknown_review");
+    const bare = join(root, "bare.git");
+    git("init", "-q", "--bare", bare);
+    expect((await call("start_review", { directory: bare, kind: "staged" })).error?.code).toBe("worktree_required");
+
+    await fixture.cli("daemon", "stop");
+    const reopened = await call("get_review", { reviewId: started.data.review.id });
+    expect(reopened.data).toEqual(started.data);
+    expect(JSON.parse(await fixture.cli("status", "--json")).status).toBe("running");
+
+    const commit = await call("start_review", { directory: root, kind: "commit", revision: "HEAD" });
+    expect(commit.data.target.mode).toBe("root");
+    expect(commit.data.observations[0].hunk.text).toContain("+base");
+    expect((await call("list_reviews", { directory: root })).data.reviews.map((row: Payload) => row.mode)).toEqual(["root", "worktree"]);
+  } finally {
+    await client.close();
+    await fixture.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);

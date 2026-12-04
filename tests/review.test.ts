@@ -91,6 +91,12 @@ test("an offline review observes each retained hunk, reuses its run and scopes c
     expect(await stale.json()).toEqual({ code: "unknown_citation" });
     expect((await (await w.send("GET", "/" + started.run.id)).json()).draft).toBeNull();
 
+    const all = await (await w.send("GET", `/${started.run.id}/evidence`)).json();
+    expect(all.map((item: { id: string; statement: string }) => [item.id, item.statement])).toEqual(
+      review.claims.map((claim: { id: string; statement: string }) => [claim.id, claim.statement]));
+    expect(all[0]).toMatchObject({ path: "src/a.ts", hunk: { text: "@@ -1,2 +1,2 @@\n-one\n+uno\n" } });
+    expect(all[2]).toMatchObject({ path: "image.png", omission: "binary", hunk: null });
+    expect((await w.send("GET", `/${crypto.randomUUID()}/evidence`)).status).toBe(404);
     expect((await w.send("GET", "/not-a-review")).status).toBe(400);
     expect((await w.send("GET", "/" + crypto.randomUUID())).status).toBe(404);
     expect((await w.send("GET", `/${started.run.id}/evidence/not-a-citation`)).status).toBe(400);
@@ -207,6 +213,11 @@ test("frozen targets page from newest to oldest and v4 upgrades a populated v3 d
     const listed = [...first.targets, ...second.targets].map((row: { targetId: string }) => row.targetId);
     expect(new Set(listed).size).toBe(13);
     expect(listed.every(id => ids.includes(id))).toBe(true);
+    const filtered = await (await w.send("GET", "/targets?repository=" + w.repositoryId)).json();
+    expect(filtered.targets).toHaveLength(12);
+    expect(filtered.targets.every((row: { repositoryId: string }) => row.repositoryId === w.repositoryId)).toBe(true);
+    expect((await (await w.send("GET", "/targets?repository=" + crypto.randomUUID())).json()).targets).toEqual([]);
+    expect((await w.send("GET", "/targets?repository=nope")).status).toBe(400);
     expect((await w.send("GET", "/targets?before=" + crypto.randomUUID())).status).toBe(400);
     expect((await w.send("GET", "/targets?before=nope")).status).toBe(400);
 
