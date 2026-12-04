@@ -1,38 +1,64 @@
 # Rift
 
-Rift is a local-first Git review application in development. It links review claims to frozen Git evidence and supports an offline workflow.
+Review a change as a record of decisions rather than a diff.
+
+A diff tells you what the characters became. When an agent writes most of the code, the part a person needs is what was decided, who decided it, and why. Rift reads the change from Git and the prompts and reasoning from your local Claude Code transcripts, and produces one entry per decision with the hunks underneath.
+
+It is a Claude Code skill. It needs `git` and `bun` and nothing else: no daemon, no database, no server, no API key, no network.
+
+## Install
+
+Copy `.claude/skills/rift-review/` into your own repository's `.claude/skills/`, or into `~/.claude/skills/` to have it everywhere.
+
+## Use
+
+Say **review this** in Claude Code. It picks the working tree by default; say staged, a commit, or a branch and it uses that instead.
+
+The record lands in `.rift/reviews/<branch>.md`. Add `.rift/` to `.gitignore`, or commit the record alongside the change to put the why into your history.
+
+To see what the reviewer is handed, run the collector yourself:
+
+```sh
+bun run review --kind worktree --dir .
+bun run review --kind staged
+bun run review --kind commit --rev HEAD
+bun run review --kind compare --base main --head HEAD
+```
+
+It prints JSON and writes nothing.
+
+## What a decision carries
+
+- **Who** decided it. A prompt asking for one thing does not cover three, so a change the agent chose alone is marked as the agent's.
+- **Why**, quoted from the prompt or from the agent's own words at that step. A change nothing explains is recorded as having no reason, which is often the most useful line in the record.
+- **Before and after**, as behaviour in plain words rather than as a diff.
+- **Whether the code matches the decision.** A decision whose implementation reaches further than its reason is a defect no diff review surfaces.
+- **The hunks** that implement it.
+
+On a four-decision sample this found an authentication bypass an agent introduced while trying to improve availability, a lockout that never resets, and a cleanup method added to fix unbounded memory growth that nothing ever calls. None of the three are visible in a diff.
+
+## How it finds the reasons
+
+Claude Code writes a transcript per session under `~/.claude/projects/`. The collector matches the one for your checkout, walking up to the parent project so linked worktrees resolve, and groups entries into turns: one prompt, then each edit with the reason given at that moment.
+
+Shell edits count. Agents routinely patch files with `sed` or a heredoc rather than the Edit tool, so a `Bash` command naming a changed file is recorded as a step. Subagent entries are skipped, so a reviewer's own work is never mistaken for a decision about the code.
+
+A hunk carrying a credential value is replaced by its header, while code that merely names a credential stays readable. Files at sensitive paths such as `.env` are withheld whole.
+
+## Limits
+
+Without a transcript the record still works, but every decision reads as having no recorded reason. That is the honest result, not a failure.
+
+The change is read live from Git, so the record describes the working tree as it was when the review ran. It is not a frozen artifact you can audit against later.
 
 ## Development
 
-Use the Bun version in `.bun-version`. From the repository root, run:
-
 ```sh
-bun install --frozen-lockfile
-bun run build
-bun run test
+bun install
+bun run typecheck
+bun test
 ```
 
-The repository uses Bun workspaces and strict TypeScript. Each feature lands through its own pull request with a focused acceptance test. CI runs on macOS and Linux.
+## History
 
-Register a local checkout with `bun run rift init /absolute/path/to/checkout --json`.
-The output includes the stable repository and worktree IDs. See the [registration contract](docs/checkout-registration.md).
-
-## Committed comparisons
-
-Run `rift review --commit HEAD` or `rift review --base main --head topic` inside a checkout. The review opens in your browser. Print the retained hunks with `rift show <id>`, including after a branch moves or the daemon restarts. See [committed comparisons](docs/committed-comparisons.md) for parent selection, direct comparisons and failure cases.
-
-Run `rift review --staged` to review the index or `rift review --worktree` to review the working files relative to HEAD, with no commit required. Add `--include-untracked` to the latter to include nonignored untracked paths. Rift snapshots the selected changes so the evidence stays fixed while you keep editing. Use `--print-url` to get the link without launching a browser, or `--json` to print the retained comparison and review run. See [mutable comparisons](docs/mutable-comparisons.md).
-
-## Coding agents
-
-Say **review this** in Claude Code and the `rift-review` skill runs the review in a subagent: it captures the change, reads every retained hunk, records findings against the hunks it cites, and reports the issues and what changed since the last review. The diff stays out of your own conversation. See [the review skill](docs/review-skill.md).
-
-Run `claude mcp add rift -- bun /absolute/path/to/Rift/apps/cli/src/index.ts mcp` once to give Claude Code the Rift tools. Inside this repository the project `.mcp.json` already does it. The agent can then start a review of a checkout, read every retained hunk, record findings against the hunks it cites, and list earlier reviews without running Git itself. Findings appear in the browser beside their evidence, where you can resolve or dismiss them. A repeated review reports which hunks are new, unchanged or gone since the previous one, carries open findings forward when their evidence is unchanged, and lists the rest as stale. The daemon starts on demand. See [agent access](docs/agent-access.md).
-
-## Attribution
-
-Run `rift session import <file> --adapter claude-code` to approve a local agent transcript for a checkout. Rift indexes a digest of each line the agent added, never the text, and skips paths that hold credentials. Reviews prepared afterwards label each hunk agent, manual, mixed or unattributed, and you can correct a label in the browser. Use `rift session list` and `rift session forget <id>`. See [attribution](docs/attribution.md).
-
-## Offline browser review
-
-Each `rift review` command lands in the browser review. Select an observation to inspect its retained hunk or omission, optionally cite it, and save a local draft. Run `rift open` for the list of reviews and `rift open <review-id>` to return to one after restarting the daemon. [Offline review workflow](docs/offline-review.md)
+Rift began as a local-first review application with a daemon, SQLite storage, an MCP server and a browser UI. That work is in the history up to [`c614592`](https://github.com/magidmroueh/Rift/commit/c614592) if you want it. It was removed once the decision record turned out to be the whole product, and the record needs neither a database nor a server to be useful.
