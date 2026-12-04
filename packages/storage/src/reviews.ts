@@ -20,7 +20,13 @@ CREATE TABLE review_drafts (
 
 type Run = { id: string; targetId: string; state: "queued" | "ready" | "failed" };
 type Draft = { body: string; revision: number; citationId: string | null };
-type TargetRow = { targetId: string; repository: string; createdAt: number; runId: string | null };
+type TargetRow = { targetId: string; repositoryId: string; repository: string; createdAt: number; runId: string | null };
+type Claim = { id: string; statement: string; fileIndex: number; hunkIndex: number | null };
+type File = FrozenComparison["changes"]["files"][number];
+function describe(file: File, hunk: File["hunks"][number] | null) {
+  return { path: (file.newPath ?? file.oldPath)?.display, oldMode: file.oldMode, newMode: file.newMode,
+    omission: file.omission, hunk };
+}
 const pipeline = "offline-v1";
 const verbs: Record<string, string> = {
   A: "Added", D: "Deleted", R: "Renamed", C: "Copied", T: "Changed file type", M: "Modified",
@@ -71,15 +77,17 @@ export function offlineReviews(db: Database, load: (id: string) => FrozenCompari
   }
   return {
     enqueue, processNext,
-    targets(before?: string) {
+    targets(before?: string, repositoryId?: string) {
       // The cursor identifies a row in the same creation-time and ID order as the query.
       if (before && !db.query("SELECT 1 FROM targets WHERE id=?").get(before)) return null;
-      const rows = db.query<TargetRow, [string,string|null,string|null]>(`
-        SELECT t.id AS targetId,t.createdAt,p.commonDir AS repository,r.id AS runId
+      const rows = db.query<TargetRow, [string,string|null,string|null,string|null,string|null]>(`
+        SELECT t.id AS targetId,t.repositoryId,t.createdAt,p.commonDir AS repository,r.id AS runId
         FROM targets t JOIN repositories p ON p.id=t.repositoryId
         LEFT JOIN review_runs r ON r.targetId=t.id AND r.pipeline=?
-        WHERE ? IS NULL OR (t.createdAt,t.id)<(SELECT createdAt,id FROM targets WHERE id=?)
-        ORDER BY t.createdAt DESC,t.id DESC LIMIT 13`).all(pipeline,before ?? null,before ?? null);
+        WHERE (? IS NULL OR t.repositoryId=?)
+          AND (? IS NULL OR (t.createdAt,t.id)<(SELECT createdAt,id FROM targets WHERE id=?))
+        ORDER BY t.createdAt DESC,t.id DESC LIMIT 13`)
+        .all(pipeline,repositoryId ?? null,repositoryId ?? null,before ?? null,before ?? null);
       const page = rows.slice(0,12).map(row => {
         try { return { ...row, mode: load(row.targetId)?.changes.mode ?? "unavailable" }; }
         catch { return { ...row, mode: "unavailable" }; }
@@ -100,8 +108,21 @@ export function offlineReviews(db: Database, load: (id: string) => FrozenCompari
       if (!file) throw new Error("evidence_unavailable");
       const hunk = reference.hunkIndex === null ? null : file.hunks[reference.hunkIndex];
       if (hunk === undefined) throw new Error("evidence_unavailable");
-      return { path: (file.newPath ?? file.oldPath)?.display, oldMode: file.oldMode, newMode: file.newMode,
-        omission: file.omission, hunk };
+      return describe(file, hunk);
+    },
+    evidenceAll(runId: string) {
+      const run = lookup.get(runId);
+      if (!run) return null;
+      const target = load(run.targetId);
+      if (!target) throw new Error("evidence_unavailable");
+      const claims = db.query<Claim,[string]>(
+        "SELECT id,statement,fileIndex,hunkIndex FROM review_claims WHERE runId=? ORDER BY fileIndex,hunkIndex").all(runId);
+      return claims.map(claim => {
+        const file = target.changes.files[claim.fileIndex];
+        const hunk = claim.hunkIndex === null ? null : file?.hunks[claim.hunkIndex];
+        if (!file || hunk === undefined) throw new Error("evidence_unavailable");
+        return { id: claim.id, statement: claim.statement, ...describe(file, hunk) };
+      });
     },
     saveDraft(id: string, edit: DraftEdit) {
       return db.transaction(() => {

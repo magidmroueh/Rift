@@ -33,7 +33,7 @@ export const committedTargetSchema = z.discriminatedUnion("kind", [
 ]);
 export type CommittedTarget = z.infer<typeof committedTargetSchema>;
 const pathSchema = z.strictObject({ key: z.base64(), display: z.string() });
-const hunkSchema = z.strictObject({
+export const hunkSchema = z.strictObject({
   oldStart: z.int().nonnegative(),
   oldCount: z.int().nonnegative(),
   newStart: z.int().nonnegative(),

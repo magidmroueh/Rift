@@ -1,8 +1,34 @@
 import { resolve } from "node:path";
-import { comparisonRequest, registerRepo, startReview } from "@rift/client";
+import { comparisonRequest, registerRepo, RiftError, startReview } from "@rift/client";
 import { captureSchema, type Discovery, type FrozenComparison } from "@rift/contracts";
 import type { Command } from "commander";
 import { launchBrowser, signInUrl } from "./browser";
+
+export type Connection = { daemon: Discovery; token: string };
+export type ReviewSelection =
+  | { kind: "staged" }
+  | { kind: "worktree"; includeUntracked: boolean }
+  | { kind: "commit"; revision: string; parent?: number }
+  | { kind: "compare"; base: string; head: string; direct: boolean };
+
+/** Register the checkout, retain the selected comparison and start its offline review. */
+export async function openReview({ daemon, token }: Connection, directory: string, selection: ReviewSelection) {
+  const { repository, worktree } = await registerRepo(resolve(directory), daemon.port, token);
+  if ((selection.kind === "staged" || selection.kind === "worktree") && !worktree)
+    throw new RiftError("worktree_required", "A staged or working review requires a working checkout.");
+  let spec;
+  switch (selection.kind) {
+    case "worktree": spec = { kind: "worktree", includeUntracked: selection.includeUntracked }; break;
+    case "staged": spec = { kind: "index" }; break;
+    case "compare": spec = { kind: "compare", base: selection.base, head: selection.head, mode: selection.direct ? "direct" : "merge-base" }; break;
+    case "commit": spec = { kind: "commit", revision: selection.revision, ...(selection.parent === undefined ? {} : { parent: selection.parent }) };
+  }
+  const request = captureSchema.parse({ spec: { ...spec, repositoryId: repository.id },
+    ...(worktree ? { worktreeId: worktree.id } : {}) });
+  const target = await comparisonRequest(daemon.port, token, request);
+  const review = await startReview(daemon.port, token, target.id);
+  return { repository, worktree, target, review };
+}
 
 function printComparison(target: FrozenComparison, json: boolean) {
   if (json) {
@@ -24,7 +50,7 @@ function printComparison(target: FrozenComparison, json: boolean) {
   }
 }
 
-export function comparisonCommands(program: Command, connect: () => Promise<{ daemon: Discovery; token: string }>) {
+export function comparisonCommands(program: Command, connect: () => Promise<Connection>) {
   program.command("review")
     .description("Review staged, working, committed or branch changes in the browser")
     .option("--staged", "Review staged changes against HEAD")
@@ -49,18 +75,14 @@ export function comparisonCommands(program: Command, connect: () => Promise<{ da
         throw new Error("--direct requires a branch comparison, --include-untracked requires --worktree, and --parent requires --commit.");
       if (parent !== undefined && !/^[1-9][0-9]*$/.test(parent))
         throw new Error("Use a positive integer for --parent.");
-      const { daemon, token } = await connect();
-      const { repository, worktree } = await registerRepo(resolve(options.directory), daemon.port, token);
-      if ((working || staged) && !worktree) throw new Error("A mutable capture requires a working checkout.");
-      let selection;
+      let selection: ReviewSelection;
       if (working) selection = { kind: "worktree", includeUntracked: !!includeUntracked };
-      else if (staged) selection = { kind: "index" };
-      else if (compare) selection = { kind: "compare", base, head, mode: direct ? "direct" : "merge-base" };
+      else if (staged) selection = { kind: "staged" };
+      else if (compare) selection = { kind: "compare", base, head, direct: !!direct };
       else selection = { kind: "commit", revision: commit, ...(parent === undefined ? {} : { parent: Number(parent) }) };
-      const request = captureSchema.parse({ spec: { ...selection, repositoryId: repository.id },
-        ...(worktree ? { worktreeId: worktree.id } : {}) });
-      const target = await comparisonRequest(daemon.port, token, request);
-      const review = await startReview(daemon.port, token, target.id);
+      const connection = await connect();
+      const { daemon, token } = connection;
+      const { target, review } = await openReview(connection, options.directory, selection);
       if (options.json) {
         console.log(JSON.stringify({ target, review }));
         return;
