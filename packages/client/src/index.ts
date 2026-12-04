@@ -5,6 +5,7 @@ import {
   handshakeMessage,
   registerRepoSchema,
   registrationSchema,
+  reviewRunSchema,
 } from "@rift/contracts";
 
 export async function daemonIsReady(discovery: Discovery, token: string) {
@@ -78,4 +79,20 @@ export async function comparisonRequest(port: number, token: string, target: str
     throw new Error(`Comparison failed (${code}).`);
   }
   return frozenSchema.parse(await response.json());
+}
+
+export async function startReview(port: number, token: string, targetId: string) {
+  const response = await fetch(`http://127.0.0.1:${port}/api/v1/reviews`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ targetId: targetIdSchema.parse(targetId) }),
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => null);
+    const code = result && typeof result.code === "string" ? result.code : `HTTP ${response.status}`;
+    throw new Error(`Starting the review failed (${code}).`);
+  }
+  return reviewRunSchema.parse(await response.json());
 }

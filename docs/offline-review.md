@@ -8,7 +8,7 @@ Generate one factual observation per retained hunk. Files with omitted content o
 
 ## Journey and boundaries
 
-Freeze a target with the CLI, then run `rift open`. Choose a frozen target, start its offline review, select a claim to inspect the retained patch, and save a local draft. After a daemon restart, run `rift open` and select the existing review, or use `rift open <review-id>`. Browser sessions expire on restart. Source files, provider keys, remotes and session imports are unnecessary for reopening.
+Run `rift review` with a target selection. The CLI retains the comparison as a frozen target, starts the offline review and opens it in the browser. Select a claim to inspect the retained patch and save a local draft. After a daemon restart, run `rift open` and select the existing review, or use `rift open <review-id>`. The dashboard also offers **Start review** for a retained target without a run. Browser sessions expire on restart. Source files, provider keys, remotes and session imports are unnecessary for reopening.
 
 The local browser uses the existing one-time bootstrap and HttpOnly session. GET requests require authentication and browser mutations also require the exact daemon Origin. CLI bearer requests use the same review endpoints. The daemon validates request shapes, IDs, cursor bounds and draft lengths. The browser renders repository data as plain text.
 

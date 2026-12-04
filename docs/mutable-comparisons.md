@@ -10,7 +10,7 @@ Enumerate the index and HEAD with read-only Git commands. Open working files rel
 
 ## User journey and boundaries
 
-Run `rift freeze --staged` and `rift freeze --worktree` in the same checkout. Add `--include-untracked` to the working target to include nonignored untracked files. Use `--directory` to select a linked checkout and `rift show <id>` to reopen its evidence after editing it or restarting the daemon.
+Run `rift review --staged` and `rift review --worktree` in the same checkout. Add `--include-untracked` to the working target to include nonignored untracked files. Use `--directory` to select a linked checkout and `rift show <id>` to reopen its evidence after editing it or restarting the daemon. Neither command commits, stashes or writes to the index.
 
 The authenticated target endpoint accepts a registered worktree ID and a spec with repository ID and kind `index` or `worktree`. Only the working kind accepts the untracked flag. The daemon validates the repository/worktree pairing and the filesystem identity before and after reading. A bare checkout cannot supply a mutable target. Unmerged index stages and unstable captures produce explicit errors. Omitted binary, sensitive, oversized, inaccessible and gitlink content remains visible in the comparison.
 

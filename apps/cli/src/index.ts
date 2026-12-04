@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 import { join, resolve } from "node:path";
 import { daemonIsReady, registerRepo } from "@rift/client";
-import { bootstrapSchema, discoverySchema, tokenSchema, targetIdSchema } from "@rift/contracts";
+import { discoverySchema, tokenSchema, targetIdSchema } from "@rift/contracts";
 import { daemonEntrypoint, dataDirectory } from "@rift/daemon";
+import { launchBrowser, signInUrl } from "./browser";
 import { comparisonCommands } from "./comparisons";
 import { Command, CommanderError } from "commander";
 
@@ -126,34 +127,17 @@ daemon.command("stop").action(async () => {
 
 program
   .command("open [review-id]")
+  .description("Open the review dashboard, or one review, in the browser")
   .option("--print-url", "Print a short-lived sign-in URL")
   .action(async (reviewId: string | undefined, options) => {
     if (reviewId && !targetIdSchema.safeParse(reviewId).success) throw new Error("Use a valid review ID.");
     const { daemon, token } = await ensureDaemon();
-    const origin = `http://127.0.0.1:${daemon.port}`;
-    const response = await fetch(`${origin}/api/v1/daemon/bootstrap`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}` },
-      redirect: "error",
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!response.ok)
-      throw new Error("Rift could not create a browser sign-in link.");
-    const bootstrap = bootstrapSchema.parse(await response.json());
-    const url = `${origin}/${reviewId ? "?review=" + reviewId : ""}#bootstrap=${bootstrap.token}`;
+    const url = await signInUrl(daemon, token, reviewId);
     if (options.printUrl) {
       console.log(url);
       return;
     }
-    const opener = process.platform === "darwin" ? "open" : "xdg-open";
-    const browser = Bun.spawn([opener, url], {
-      stdout: "ignore",
-      stderr: "ignore",
-    });
-    if (await browser.exited)
-      throw new Error(
-        "Rift could not launch a browser. Use rift open --print-url.",
-      );
+    await launchBrowser(url);
   });
 
 try {

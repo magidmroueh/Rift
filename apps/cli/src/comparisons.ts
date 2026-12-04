@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
-import { comparisonRequest, registerRepo } from "@rift/client";
+import { comparisonRequest, registerRepo, startReview } from "@rift/client";
 import { captureSchema, type Discovery, type FrozenComparison } from "@rift/contracts";
 import type { Command } from "commander";
+import { launchBrowser, signInUrl } from "./browser";
 
 function printComparison(target: FrozenComparison, json: boolean) {
   if (json) {
@@ -24,18 +25,19 @@ function printComparison(target: FrozenComparison, json: boolean) {
 }
 
 export function comparisonCommands(program: Command, connect: () => Promise<{ daemon: Discovery; token: string }>) {
-  program.command("freeze")
-    .description("Freeze a commit, branch comparison, index, or working tree")
-    .option("--staged", "Freeze staged changes against HEAD")
-    .option("--worktree", "Freeze the current working tree against HEAD")
-    .option("--include-untracked", "Include nonignored untracked files in a working capture")
+  program.command("review")
+    .description("Review staged, working, committed or branch changes in the browser")
+    .option("--staged", "Review staged changes against HEAD")
+    .option("--worktree", "Review the current working tree against HEAD")
+    .option("--include-untracked", "Include nonignored untracked files in a working review")
     .option("--commit <rev>", "Review a single commit")
     .option("--parent <n>", "Select a commit parent, counting from 1")
     .option("--base <rev>", "Select the base branch or revision")
     .option("--head <rev>", "Select the head branch or revision")
     .option("--direct", "Compare tips directly instead of using their merge base")
     .option("--directory <path>", "Select the checkout", ".")
-    .option("--json", "Print the frozen comparison as JSON")
+    .option("--print-url", "Print the review sign-in URL instead of opening a browser")
+    .option("--json", "Print the retained comparison and review run as JSON without opening a browser")
     .action(async (options) => {
       const { commit, parent, base, head, direct, staged, worktree: working, includeUntracked } = options;
       const compare = base !== undefined || head !== undefined;
@@ -57,12 +59,23 @@ export function comparisonCommands(program: Command, connect: () => Promise<{ da
       else selection = { kind: "commit", revision: commit, ...(parent === undefined ? {} : { parent: Number(parent) }) };
       const request = captureSchema.parse({ spec: { ...selection, repositoryId: repository.id },
         ...(worktree ? { worktreeId: worktree.id } : {}) });
-      const frozen = await comparisonRequest(daemon.port, token, request);
-      printComparison(frozen, options.json);
+      const target = await comparisonRequest(daemon.port, token, request);
+      const review = await startReview(daemon.port, token, target.id);
+      if (options.json) {
+        console.log(JSON.stringify({ target, review }));
+        return;
+      }
+      const url = await signInUrl(daemon, token, review.id);
+      if (options.printUrl) {
+        console.log(url);
+        return;
+      }
+      await launchBrowser(url);
+      console.log(`Review ${review.id} is open in your browser. Reopen it later with rift open ${review.id}.`);
     });
   program.command("show <id>")
-    .description("Read a retained comparison")
-    .option("--json", "Print the frozen comparison as JSON")
+    .description("Print a retained comparison in the terminal")
+    .option("--json", "Print the retained comparison as JSON")
     .action(async (id, options) => {
       const { daemon, token } = await connect();
       printComparison(await comparisonRequest(daemon.port, token, id), options.json);

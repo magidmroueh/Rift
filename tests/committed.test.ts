@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { canonicalBytes, frozenSchema } from "../packages/contracts/src";
+import { canonicalBytes, frozenSchema, reviewRunSchema } from "../packages/contracts/src";
 import { freezeCommitted, inspectRepository } from "../packages/git/src";
 import { daemonFixture } from "./daemon-fixture";
 import { openStorage } from "../packages/storage/src";
@@ -208,12 +208,17 @@ test("CLI reopens a linked worktree comparison after the branch moves, restart a
     const index = branch("rev-parse", "--path-format=absolute", "--git-path", "index");
     const source = () => [branch("show-ref"), readFileSync(index), readFileSync(join(linked, "file"))];
     const before = source();
-    const freeze = () => fixture.cli("freeze", "--directory", linked, "--base", "main", "--head", "HEAD", "--json");
-    const first = frozenSchema.parse(JSON.parse(await freeze()));
+    const review = async () => {
+      const output = JSON.parse(await fixture.cli("review", "--directory", linked, "--base", "main", "--head", "HEAD", "--json"));
+      return { target: frozenSchema.parse(output.target), review: reviewRunSchema.parse(output.review) };
+    };
+    const opened = await review();
+    const first = opened.target;
+    expect(opened.review.targetId).toBe(first.id);
     expect(first.changes.head?.hex).toBe(branch("rev-parse", "HEAD"));
     expect(first.changes.comparisonBase?.hex).toBe(branch("rev-parse", "main"));
     expect(first.changes.files[0]?.hunks[0]?.text).toContain("+captured");
-    expect(JSON.parse(await freeze())).toEqual(first);
+    expect(await review()).toEqual({ target: first, review: { ...opened.review, state: "ready" } });
     expect(source()).toEqual(before);
     branch("commit", "-qam", "later");
     await fixture.cli("daemon", "stop");

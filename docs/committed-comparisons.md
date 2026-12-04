@@ -8,7 +8,7 @@ Persist the pinned tips, comparison base, parent number, path identities, modes,
 
 ## Journey and boundaries
 
-Run `rift freeze --commit HEAD` in a checkout. Use `--parent 2` for another merge parent, or `rift freeze --base main --head topic` for a branch comparison. Add `--direct` to compare tips. Use `--directory <path>` to select another checkout. Copy the ID into `rift show <id>` to read the retained comparison. Both commands support `--json`. See [mutable comparisons](mutable-comparisons.md) for staged and working changes.
+Run `rift review --commit HEAD` in a checkout. Use `--parent 2` for another merge parent, or `rift review --base main --head topic` for a branch comparison. Add `--direct` to compare tips. Use `--directory <path>` to select another checkout. The command retains the comparison as a frozen target, starts its offline review and opens the browser. Use `--print-url` or `--json` instead of a browser launch, and `rift show <id>` to print the retained comparison. See [mutable comparisons](mutable-comparisons.md) for staged and working changes.
 
 The CLI registers the checkout using the existing endpoint. Authenticated CLI requests to `POST /api/v1/targets` provide a validated commit or comparison spec and optional registered worktree ID. The daemon checks that the registered Git directories still identify the same repository and worktree. `GET /api/v1/targets/:id` returns the retained result. Both endpoints use the existing local CLI bearer and host/origin checks.
 
@@ -16,4 +16,4 @@ Invalid input, unknown registrations, unresolved revisions, invalid parents, amb
 
 ## Fixtures and acceptance
 
-Use synthetic roots, merges, criss-cross history, disconnected commits and a shallow clone. Register a linked worktree, freeze a comparison there, move its branch, restart the daemon and reopen the same ID. Compare the original and reopened hunks. Check the source refs, index and working bytes around capture. Upgrade a populated v2 database and re-register the same checkout with its original IDs. Run the frozen install, build and complete test suite on macOS and Linux.
+Use synthetic roots, merges, criss-cross history, disconnected commits and a shallow clone. Register a linked worktree, review a comparison there, move its branch, restart the daemon and reopen the same ID. Compare the original and reopened hunks. Check the source refs, index and working bytes around capture. Upgrade a populated v2 database and re-register the same checkout with its original IDs. Run the frozen install, build and complete test suite on macOS and Linux.
